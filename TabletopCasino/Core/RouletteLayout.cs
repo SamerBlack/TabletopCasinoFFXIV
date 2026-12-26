@@ -14,7 +14,7 @@ public readonly record struct Field(string Text, Area Area, FieldColor Color);
 // Sizes in yalms. The middle of the table stands at 0, 0, 0. The dealer is at -Z, the players at +Z with the wheel at their left (-X).
 public static class RouletteLayout
 {
-    public const float HalfLength = 1.3f, HalfWidth = 0.55f, Rim = 0.07f, TopY = 0.92f;
+    public const float HalfLength = 1.3f, HalfWidth = 0.55f, Rim = 0.07f, TopY = 0.535f;
     public const float WheelX = -0.80f;
 
     private const float Cell = 0.1f, Row = 0.14f, Outside = 0.1f, Left = -0.12f, Top = -0.31f;

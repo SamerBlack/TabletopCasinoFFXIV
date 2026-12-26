@@ -18,7 +18,7 @@ dotnet build tests
 dotnet test tests --no-build --filter "FullyQualifiedName!~RendererTests"
 dotnet test tests --no-build --filter "FullyQualifiedName~RendererTests"
 ```
-The last two can run at the same time. The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
+The last two can run at the same time. The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
 
 Windows and anything that reads the game can only be tested in game, by the user.
 

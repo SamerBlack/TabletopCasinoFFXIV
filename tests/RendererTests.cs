@@ -19,7 +19,7 @@ public sealed unsafe class RendererTests : IDisposable
     private readonly ID3D11DeviceContext* context;
     private readonly TableRenderer renderer;
     private readonly PlacedTable[] table = [new(new Vector3(100, 5, -40), 0.4f, WheelSpin.At(100, 17))];
-    private readonly Matrix4x4 facing = Look(Spot(0, 2.3f, 2.3f), Spot(0, 0.75f, 0));
+    private readonly Matrix4x4 facing = Look(Spot(0, 1.9f, 2.3f), Spot(0, 0.4f, 0));
 
     // A place measured from the table: x along it, z towards the players
     private static Vector3 Spot(float x, float y, float z) => new Vector3(100, 5, -40) + Vector3.Transform(new Vector3(x, y, z), Matrix4x4.CreateRotationY(0.4f));
@@ -49,9 +49,10 @@ public sealed unsafe class RendererTests : IDisposable
         Assert.Equal(0, Alpha(picture, 2, 2));
         Assert.InRange(Covered(picture), 0.1, 0.7);
         Save(picture, "table.bmp");
-        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(-0.8f, 1.9f, 0.75f), Spot(-0.8f, 0.92f, 0)) }), "wheel.bmp");
-        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.45f, 1.9f, 0.6f), Spot(0.45f, 0.92f, 0)) }), "cloth.bmp");
-        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(2.5f, 1.7f, 5), Spot(0, 0.75f, 0)) }), "far.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(-0.8f, 1.4f, 0.75f), Spot(-0.8f, 0.53f, 0)) }), "wheel.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.45f, 1.5f, 0.6f), Spot(0.45f, 0.53f, 0)) }), "cloth.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(2.5f, 1.7f, 5), Spot(0, 0.4f, 0)) }), "far.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.9f, 1.1f, -1.3f), Spot(0.3f, 0.45f, -0.2f)) }), "dealer.bmp");
     }
 
     // The colour under the ball's pocket is the colour of the number, so picture, wheel and result agree
@@ -89,7 +90,7 @@ public sealed unsafe class RendererTests : IDisposable
     public void Slopes_can_be_drawn()
     {
         table[0] = table[0] with { Legs = new Vector4(0.25f, 0, 0.25f, 0), Ball = WheelSpin.At(2, 17) };
-        var picture = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(-0.6f, 1.2f, 3.2f), Spot(0, 0.5f, 0)) });
+        var picture = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(-0.6f, 0.8f, 3.2f), Spot(0, 0.3f, 0)) });
         Assert.True(Covered(picture) > 0.05);
         Save(picture, "slope.bmp");
     }
@@ -163,7 +164,7 @@ public sealed unsafe class RendererTests : IDisposable
     [Fact]
     public void Nothing_shows_when_the_camera_looks_away()
     {
-        var away = Look(Spot(0, 2.3f, 2.3f), Spot(0, 3.9f, 4.6f));
+        var away = Look(Spot(0, 1.9f, 2.3f), Spot(0, 3.4f, 4.6f));
         Assert.Equal(0, Covered(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = away })));
     }
 
@@ -181,8 +182,8 @@ public sealed unsafe class RendererTests : IDisposable
     public void Table_is_not_mirrored()
     {
         float Across(Vector3 at) { var p = Vector4.Transform(new Vector4(at, 1), facing); return p.X / p.W; }
-        Assert.True(Across(Spot(RouletteLayout.WheelX, 0.92f, 0)) < Across(Spot(RouletteLayout.Number(2).Left, 0.92f, 0)));
-        Assert.True(Across(Spot(RouletteLayout.Number(2).Left, 0.92f, 0)) < Across(Spot(RouletteLayout.Number(35).Left, 0.92f, 0)));
+        Assert.True(Across(Spot(RouletteLayout.WheelX, RouletteLayout.TopY, 0)) < Across(Spot(RouletteLayout.Number(2).Left, RouletteLayout.TopY, 0)));
+        Assert.True(Across(Spot(RouletteLayout.Number(2).Left, RouletteLayout.TopY, 0)) < Across(Spot(RouletteLayout.Number(35).Left, RouletteLayout.TopY, 0)));
     }
 
     // The game's camera: right-handed, with depth running from 1 up close to 0 far away

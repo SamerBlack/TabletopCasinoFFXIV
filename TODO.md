@@ -7,7 +7,8 @@
 ## Test in game: 3D roulette table
 - [ ] `/casino`, **Show a table in front of me**: it stands on the ground, the wheel at your right hand, and it looks solid
 - [ ] Walk around it: from the other side the numbers read normally, with the wheel at your left
-- [ ] The size feels right next to your character
+- [ ] The height feels right next to your character, now that the legs are half as long
+- [ ] The premium look: shiny dark wood, soft black edge, gold lines, and the bank's chips at the dealer's side
 - [ ] **Spin**: the ball rolls against the wheel, hops and stops at the number the window shows. The number shows only once the ball lies still
 - [ ] The wheel and ball move smoothly
 - [ ] The numbers on cloth and wheel are easy to read, and don't flicker from further away

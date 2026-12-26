@@ -8,10 +8,11 @@ namespace TabletopCasino.Core;
 // The models, all made here. The wheel's parts have their middle at 0, 0, 0 and stand on the table's top.
 public static class TableShapes
 {
-    private const float LegHeight = TopY - 0.15f, CushionTop = TopY + 0.022f;
+    private const float LegHeight = TopY - 0.15f, Corner = 0.10f;
 
-    private static readonly Vector4 Cloth = Rgb(0x1b6a43), DarkWood = Rgb(0x6b3a22), Bowlwood = Rgb(0x7d4526), Brass = Rgb(0xd9a848), Ivory = Rgb(0xf4efe2);
-    private static readonly Vector4 Red = Rgb(0xa81c1c), Black = Rgb(0x17171a), Green = Rgb(0x137a45);
+    private static readonly Vector4 Cloth = Rgb(0x0f5238), Wood = Rgb(0x4a2618), Inlay = Rgb(0x28130c), Leather = Rgb(0x211c1d), Gold = Rgb(0xe0ab45), Ivory = Rgb(0xf4efe2);
+    private static readonly Vector4 Red = Rgb(0xa3161b), Black = Rgb(0x141417), Green = Rgb(0x0f7a45);
+    private static readonly Vector4[] ChipColors = [Rgb(0x8e1b22), Rgb(0x1d2f6f), Rgb(0x14603c), Rgb(0x1a1a1d), Rgb(0x55256b), Rgb(0xb5651d)];
 
     // Where the legs stand. The numbers in a Vector4 about legs are in this order.
     public static readonly Vector3[] Legs = [new(-1.18f, 0, -0.43f), new(1.18f, 0, -0.43f), new(-1.18f, 0, 0.43f), new(1.18f, 0, 0.43f)];
@@ -21,11 +22,14 @@ public static class TableShapes
     // A leg that reaches further down than usual, with its top still at the table
     public static Matrix4x4 LongLeg(float extra) => Matrix4x4.CreateScale(1, (LegHeight + extra) / LegHeight, 1) * Matrix4x4.CreateTranslation(0, -extra, 0);
 
+    // Turned wood with gold at the foot and the neck
     public static Mesh Leg()
     {
         var mesh = new Mesh();
-        mesh.Spin([new(0, 0), new(0.040f, 0), new(0.044f, 0.03f), new(0.030f, 0.06f), new(0.027f, 0.10f), new(0.045f, 0.42f), new(0.050f, 0.55f), new(0.034f, 0.62f), new(0.046f, 0.65f), new(0.046f, 0.67f)], DarkWood, Surface.Wood, 24);
-        mesh.Box(new(-0.055f, 0.67f, -0.055f), new(0.055f, LegHeight, 0.055f), DarkWood, Surface.Wood);
+        mesh.Spin([new(0, 0), new(0.030f, 0), new(0.036f, 0.006f), new(0.036f, 0.022f), new(0.028f, 0.034f), new(0.026f, 0.050f)], Gold, Surface.Metal, 32);
+        mesh.Spin([new(0.025f, 0.048f), new(0.032f, 0.085f), new(0.045f, 0.140f), new(0.056f, 0.190f), new(0.058f, 0.215f), new(0.050f, 0.240f), new(0.034f, 0.256f)], Wood, Surface.Wood, 32);
+        mesh.Spin([new(0.034f, 0.252f), new(0.043f, 0.258f), new(0.046f, 0.265f), new(0.043f, 0.272f), new(0.034f, 0.277f)], Gold, Surface.Metal, 32);
+        mesh.Spin([new(0.034f, 0.275f), new(0.046f, 0.292f), new(0.060f, 0.305f), new(0.060f, LegHeight)], Wood, Surface.Wood, 32);
         return mesh;
     }
 
@@ -33,25 +37,88 @@ public static class TableShapes
     public static Mesh Table()
     {
         var mesh = new Mesh();
-        const float x = HalfLength, z = HalfWidth, insideX = x - Rim, insideZ = z - Rim;
-        mesh.Box(new(-x + 0.04f, LegHeight, -z + 0.04f), new(x - 0.04f, TopY - 0.03f, z - 0.04f), DarkWood, Surface.Plank);
-        mesh.Quad(new(-insideX, TopY, -insideZ), new(insideX, TopY, -insideZ), new(insideX, TopY, insideZ), new(-insideX, TopY, insideZ), Vector3.UnitY, Cloth, Surface.Cloth);
+        const float x = HalfLength - Rim, z = HalfWidth - Rim, y = TopY;
+        mesh.Sheet(x, z, Corner, y, Vector3.UnitY, Cloth, Surface.Cloth);
         // A little higher than the cloth, so the two don't flicker through each other
-        const float print = TopY + 0.001f;
+        const float print = y + 0.001f;
         var p = Printed;
         mesh.Quad(new(p.Left, print, p.Top), new(p.Right, print, p.Top), new(p.Right, print, p.Bottom), new(p.Left, print, p.Bottom), Vector3.UnitY, Cloth, Surface.Cloth, PrintPlan.Cloth);
 
+        // Around the cloth, from the inside out: a gold line, the padded edge, a gold line below it, and the wooden body
+        mesh.Around(x, z, Corner, [new(0.002f, y + 0.006f), new(-0.007f, y + 0.005f), new(-0.009f, y)], Gold, Surface.Metal);
+        mesh.Around(x, z, Corner, [new(0.056f, y - 0.034f), new(0.066f, y - 0.026f), new(0.070f, y - 0.010f), new(0.069f, y + 0.008f), new(0.062f, y + 0.023f), new(0.050f, y + 0.032f),
+            new(0.035f, y + 0.035f), new(0.020f, y + 0.032f), new(0.008f, y + 0.022f), new(0.001f, y + 0.008f), new(0, y)], Leather, Surface.Leather);
+        mesh.Around(x, z, Corner, [new(0.040f, y - 0.046f), new(0.054f, y - 0.044f), new(0.057f, y - 0.039f), new(0.054f, y - 0.034f), new(0.046f, y - 0.032f)], Gold, Surface.Metal);
+        mesh.Around(x, z, Corner, [new(0.016f, LegHeight), new(0.016f, y - 0.066f), new(0.024f, y - 0.056f), new(0.042f, y - 0.046f)], Wood, Surface.Plank);
+        mesh.Around(x, z, Corner, [new(0.010f, LegHeight - 0.004f), new(0.020f, LegHeight - 0.002f), new(0.023f, LegHeight + 0.004f), new(0.020f, LegHeight + 0.010f), new(0.014f, LegHeight + 0.012f)], Gold, Surface.Metal);
+        mesh.Sheet(x + 0.016f, z + 0.016f, Corner + 0.016f, LegHeight, -Vector3.UnitY, Wood, Surface.Plank);
+
+        // Gold frames with a diamond between them, let into the long sides
+        const float low = LegHeight + 0.026f, high = y - 0.076f, wide = 0.0035f;
         foreach (var side in (ReadOnlySpan<int>)[-1, 1])
         {
-            var (zs, xs) = (Sorted(side * insideZ, side * z), Sorted(side * insideX, side * x));
-            mesh.Box(new(-x, TopY - 0.035f, zs.Low), new(x, CushionTop, zs.High), DarkWood, Surface.Plank);
-            mesh.Box(new(xs.Low, TopY - 0.035f, -insideZ), new(xs.High, CushionTop, insideZ), DarkWood, Surface.Beam);
-            // A thin brass line around the cloth
-            var (zl, xl) = (Sorted(side * insideZ, side * (insideZ - 0.006f)), Sorted(side * insideX, side * (insideX - 0.006f)));
-            mesh.Box(new(-insideX, TopY, zl.Low), new(insideX, TopY + 0.004f, zl.High), Brass, Surface.Metal);
-            mesh.Box(new(xl.Low, TopY, -insideZ), new(xl.High, TopY + 0.004f, insideZ), Brass, Surface.Metal);
+            var (from, to) = Sorted(side * (z + 0.015f), side * (z + 0.0185f));
+            void Bar(float left, float right, float bottom, float top) => mesh.Box(new(left, bottom, from), new(right, top, to), Gold, Surface.Metal);
+            foreach (var middle in (ReadOnlySpan<float>)[-0.76f, 0, 0.76f])
+            {
+                const float half = 0.31f;
+                Bar(middle - half, middle + half, low, low + wide);
+                Bar(middle - half, middle + half, high - wide, high);
+                Bar(middle - half, middle - half + wide, low, high);
+                Bar(middle + half - wide, middle + half, low, high);
+            }
+            foreach (var at in (ReadOnlySpan<float>)[-0.38f, 0.38f])
+            {
+                var (center, size) = ((low + high) / 2, 0.022f);
+                mesh.Quad(new(at - size, center, side * (z + 0.0185f)), new(at, center + size, side * (z + 0.0185f)), new(at + size, center, side * (z + 0.0185f)), new(at, center - size, side * (z + 0.0185f)), Vector3.UnitZ * side, Gold, Surface.Metal);
+            }
         }
+        ChipTray(mesh);
         return mesh;
+    }
+
+    // The bank's chips, at the dealer's edge. Only decoration.
+    private static void ChipTray(Mesh mesh)
+    {
+        const float left = 0.02f, right = 0.94f, top = -0.462f, bottom = -0.342f, apart = 0.048f;
+        const int columns = 18;
+        mesh.Box(new(left, TopY, top), new(right, TopY + 0.008f, bottom), Inlay, Surface.Plank);
+        foreach (var z in (ReadOnlySpan<float>)[top, bottom - 0.005f])
+            mesh.Box(new(left, TopY, z), new(right, TopY + 0.013f, z + 0.005f), Gold, Surface.Metal);
+        foreach (var x in (ReadOnlySpan<float>)[left, right - 0.005f])
+            mesh.Box(new(x, TopY, top), new(x + 0.005f, TopY + 0.013f, bottom), Gold, Surface.Metal);
+        for (var i = 0; i < columns * 2; i++)
+        {
+            var (column, row) = (i % columns, i / columns);
+            var at = new Vector3((left + right) / 2 + (column - (columns - 1) / 2f) * apart, TopY + 0.008f, (top + bottom) / 2 + (row - 0.5f) * apart);
+            var count = 5 + (i * 7 + row * 3) % 6;
+            for (var chip = 0; chip < count; chip++)
+                Chip(mesh, at + new Vector3(0, chip * ChipHeight, 0), ChipColors[column / 3], i * 1.7f + chip * 2.4f, chip == count - 1);
+        }
+    }
+
+    private const float ChipHeight = 0.0062f, ChipRadius = 0.0205f;
+
+    // Light marks on the edge, and gold in the middle. The top is only needed where it shows.
+    private static void Chip(Mesh mesh, Vector3 at, Vector4 color, float turn, bool top)
+    {
+        const int sides = 24;
+        for (var i = 0; i < sides; i++)
+        {
+            var paint = i % 4 == 0 ? Ivory : color;
+            var (a, b) = (turn + MathF.Tau * i / sides, turn + MathF.Tau * (i + 1) / sides);
+            Vector3 P(float angle, float radius, float height) => at + new Vector3(MathF.Cos(angle) * radius, height, MathF.Sin(angle) * radius);
+            var outwards = P((a + b) / 2, 1, 0) - at;
+            const float inset = ChipRadius - 0.0012f, shoulder = ChipHeight - 0.0012f;
+            mesh.Quad(P(a, inset, 0), P(b, inset, 0), P(b, ChipRadius, 0.0012f), P(a, ChipRadius, 0.0012f), Vector3.Normalize(outwards - Vector3.UnitY), paint, Surface.Label);
+            mesh.Quad(P(a, ChipRadius, 0.0012f), P(b, ChipRadius, 0.0012f), P(b, ChipRadius, shoulder), P(a, ChipRadius, shoulder), outwards, paint, Surface.Label);
+            mesh.Quad(P(a, ChipRadius, shoulder), P(b, ChipRadius, shoulder), P(b, inset, ChipHeight), P(a, inset, ChipHeight), Vector3.Normalize(outwards + Vector3.UnitY), paint, Surface.Label);
+            if (!top)
+                continue;
+            mesh.Quad(P(a, inset, ChipHeight), P(b, inset, ChipHeight), P(b, 0.0145f, ChipHeight), P(a, 0.0145f, ChipHeight), Vector3.UnitY, paint, Surface.Label);
+            mesh.Quad(P(a, 0.0145f, ChipHeight), P(b, 0.0145f, ChipHeight), P(b, 0.0125f, ChipHeight), P(a, 0.0125f, ChipHeight), Vector3.UnitY, Gold, Surface.Metal);
+            mesh.Quad(P(a, 0.0125f, ChipHeight), P(b, 0.0125f, ChipHeight), at + new Vector3(0, ChipHeight, 0), at + new Vector3(0, ChipHeight, 0), Vector3.UnitY, color, Surface.Label);
+        }
     }
 
     private static (float Low, float High) Sorted(float a, float b) => (MathF.Min(a, b), MathF.Max(a, b));
@@ -61,13 +128,14 @@ public static class TableShapes
     {
         var mesh = new Mesh();
         mesh.Spin([new(0.385f, 0), new(0.400f, 0.012f), new(0.400f, 0.078f), new(0.394f, 0.088f), new(0.382f, 0.093f), new(0.370f, 0.092f), new(0.360f, 0.086f),
-            new(TrackEdge, TrackHeight), new(RingEdge, RingHeight), new(RingEdge, 0.01f)], Bowlwood, Surface.Wood, 96);
-        mesh.Spin([new(0.366f, 0.0925f), new(0.362f, 0.0905f), new(0.3595f, 0.086f)], Brass, Surface.Metal, 96);
-        // Small brass pieces that a real ball bumps into
+            new(TrackEdge, TrackHeight), new(RingEdge, RingHeight), new(RingEdge, 0.01f)], Wood, Surface.Wood, 96);
+        mesh.Spin([new(0.366f, 0.0925f), new(0.362f, 0.0905f), new(0.3595f, 0.086f)], Gold, Surface.Metal, 96);
+        mesh.Spin([new(0.4005f, 0.030f), new(0.4035f, 0.033f), new(0.4035f, 0.041f), new(0.4005f, 0.044f)], Gold, Surface.Metal, 96);
+        // Small gold pieces that a real ball bumps into
         for (var i = 0; i < 8; i++)
         {
             var (inner, outer, wide) = i % 2 == 0 ? (0.292f, 0.318f, 0.004f) : (0.301f, 0.309f, 0.012f);
-            mesh.Box(new(inner, 0.040f, -wide), new(outer, 0.0585f, wide), Brass, Surface.Metal, MathF.Tau * (i + 0.5f) / 8);
+            mesh.Box(new(inner, 0.040f, -wide), new(outer, 0.0585f, wide), Gold, Surface.Metal, MathF.Tau * (i + 0.5f) / 8);
         }
         return mesh;
     }
@@ -100,17 +168,29 @@ public static class TableShapes
                 mesh.Quad(At(a, PocketEnd, PocketFloor), At(b, PocketEnd, PocketFloor), At(b, PocketEnd, PocketTop + 0.004f), At(a, PocketEnd, PocketTop + 0.004f), outwards, color, Surface.Label);
             }
             // The walls between pockets, and a fine line between numbers
-            mesh.Box(new(PocketEnd, PocketFloor, -0.0011f), new(PocketEdge, PocketTop, 0.0011f), Brass, Surface.Metal, start);
-            mesh.Box(new(PocketEdge, PocketFloor, -0.0006f), new(ringOuter - 0.001f, PocketTop + 0.001f, 0.0006f), Brass, Surface.Metal, start);
+            mesh.Box(new(PocketEnd, PocketFloor, -0.0011f), new(PocketEdge, PocketTop, 0.0011f), Gold, Surface.Metal, start);
+            mesh.Box(new(PocketEdge, PocketFloor, -0.0006f), new(ringOuter - 0.001f, PocketTop + 0.001f, 0.0006f), Gold, Surface.Metal, start);
         }
 
-        mesh.Spin([new(PocketEnd, PocketTop + 0.004f), new(0.150f, 0.040f), new(0.100f, 0.054f), new(0.045f, 0.066f), new(0.030f, 0.068f)], Bowlwood, Surface.Wood);
+        // The middle: light and dark wood in turns, with gold between them
+        ReadOnlySpan<Vector2> cone = [new(PocketEnd, PocketTop + 0.004f), new(0.150f, 0.040f), new(0.100f, 0.054f), new(0.045f, 0.066f)];
+        const int wedges = 16, fine = 4;
+        for (var i = 0; i < wedges * fine; i++)
+            for (var part = 0; part < cone.Length - 1; part++)
+            {
+                var (a, b) = (MathF.Tau * i / (wedges * fine), MathF.Tau * (i + 1) / (wedges * fine));
+                var (low, high) = (cone[part], cone[part + 1]);
+                var up = Vector2.Normalize(new Vector2(high.Y - low.Y, low.X - high.X));
+                mesh.Quad(At(a, low.X, low.Y), At(b, low.X, low.Y), At(b, high.X, high.Y), At(a, high.X, high.Y),
+                    At((a + b) / 2, up.X, up.Y), i / fine % 2 == 0 ? Rgb(0x8a4f28) : Inlay, Surface.Wood);
+            }
+        mesh.Spin([new(PocketEnd + 0.001f, PocketTop + 0.003f), new(PocketEnd, PocketTop + 0.007f), new(PocketEnd - 0.005f, PocketTop + 0.0085f)], Gold, Surface.Metal);
         mesh.Spin([new(0.040f, 0.066f), new(0.036f, 0.074f), new(0.018f, 0.082f), new(0.012f, 0.094f), new(0.012f, 0.108f), new(0.020f, 0.114f), new(0.022f, 0.122f),
-            new(0.014f, 0.130f), new(0.009f, 0.134f), new(0.012f, 0.142f), new(0.009f, 0.150f), new(0, 0.153f)], Brass, Surface.Metal, 32);
+            new(0.014f, 0.130f), new(0.009f, 0.134f), new(0.012f, 0.142f), new(0.009f, 0.150f), new(0, 0.153f)], Gold, Surface.Metal, 32);
         for (var i = 0; i < 4; i++)
         {
-            mesh.Box(new(0.010f, 0.098f, -0.004f), new(0.070f, 0.105f, 0.004f), Brass, Surface.Metal, MathF.Tau * i / 4);
-            mesh.Box(new(0.064f, 0.094f, -0.007f), new(0.078f, 0.109f, 0.007f), Brass, Surface.Metal, MathF.Tau * i / 4);
+            mesh.Box(new(0.010f, 0.098f, -0.004f), new(0.070f, 0.105f, 0.004f), Gold, Surface.Metal, MathF.Tau * i / 4);
+            mesh.Box(new(0.064f, 0.094f, -0.007f), new(0.078f, 0.109f, 0.007f), Gold, Surface.Metal, MathF.Tau * i / 4);
         }
         return mesh;
     }

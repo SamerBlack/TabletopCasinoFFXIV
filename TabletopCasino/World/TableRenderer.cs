@@ -167,10 +167,11 @@ public sealed unsafe class TableRenderer : IDisposable
             float3 color = Linear(p.color.rgb);
             // Its colors are already multiplied by its opacity
             float4 ink = print.Sample(smoothly, p.print);
-            if (made >= 5) color = color * (1 - ink.a) + Linear(ink.rgb / max(ink.a, 0.001)) * ink.a;
+            if (made == 5 || made == 6) color = color * (1 - ink.a) + Linear(ink.rgb / max(ink.a, 0.001)) * ink.a;
             color = lerp(dot(color, float3(0.21, 0.72, 0.07)), color, 0.84); // the game's own colors are softer
             float gloss = 0.35, shine = 40, dark = 1;
             float metal = made == 2;
+            if (made == 1 || made == 3 || made == 4) { gloss = 0.7; shine = 90; } // lacquered
             if (made == 1) color *= Wood(spot);
             else if (made == 3) color *= Wood(spot.yxz + float3(0.2, 0, sign(spot.z) * 0.7));
             else if (made == 4) color *= Wood(spot.xzy + float3(sign(spot.x) * 0.7, 0, 0.3));
@@ -185,6 +186,13 @@ public sealed unsafe class TableRenderer : IDisposable
                 float3 thread = spot * 900;
                 color *= 0.86 + 0.2 * Calm(Noise(thread), 0.5, length(fwidth(thread))) + 0.12 * (Clouds(spot * 7) - 0.5);
                 gloss = 0.03; shine = 4;
+            }
+            else if (made == 7) // leather: small creases
+            {
+                float3 crease = spot * 260;
+                float grain = Calm(Clouds(crease), 0.5, length(fwidth(crease)));
+                color *= 0.7 + 0.6 * grain;
+                gloss = 0.3 + 0.25 * grain; shine = 22;
             }
             else { gloss = 0.6; shine = 90; }
 

@@ -13,7 +13,7 @@ public static class TablePicture
     private const int DefaultCharset = 1, SystemFont = 13; // from wingdi.h
     private const int Line = 5;
 
-    private static readonly Vector3 Ivory = new(238, 230, 205), Red = new(163, 24, 26), Black = new(22, 22, 25);
+    private static readonly Vector3 Ivory = new(244, 236, 214), Gold = new(226, 180, 92), Red = new(158, 20, 26), Black = new(18, 18, 21);
 
     public static byte[] Make()
     {
@@ -22,16 +22,16 @@ public static class TablePicture
         {
             var (left, top, right, bottom) = PrintPlan.Pixels(field.Area);
             // Neighbours share a line
-            Fill(pixels, left - Line / 2, top - Line / 2, right + Line / 2 + 1, bottom + Line / 2 + 1, Ivory, true);
+            Fill(pixels, left - Line / 2, top - Line / 2, right + Line / 2 + 1, bottom + Line / 2 + 1, Gold, true);
             if (field.Color != FieldColor.Cloth)
                 Fill(pixels, left + Line / 2 + 1, top + Line / 2 + 1, right - Line / 2, bottom - Line / 2, field.Color == FieldColor.Red ? Red : Black, false);
             var letters = char.IsDigit(field.Text[^1]) && field.Text.Length <= 2 ? 100 : 72;
-            Text(pixels, field.Text, (left + right) / 2, (top + bottom) / 2, right - left - 24, letters);
+            Text(pixels, field.Text, (left + right) / 2, (top + bottom) / 2, right - left - 24, letters, field.Color == FieldColor.Cloth && field.Text != "0" ? Gold : Ivory);
         }
         for (var number = 0; number < 37; number++)
         {
             var (left, top) = PrintPlan.NumberPixels(number);
-            Text(pixels, $"{number}", left + PrintPlan.NumberWide / 2, top + PrintPlan.NumberHigh / 2, PrintPlan.NumberWide - 10, 60);
+            Text(pixels, $"{number}", left + PrintPlan.NumberWide / 2, top + PrintPlan.NumberHigh / 2, PrintPlan.NumberWide - 10, 60, Ivory);
         }
         return pixels;
     }
@@ -55,7 +55,7 @@ public static class TablePicture
     }
 
     // One line around the given middle, made smaller if it is too long
-    private static unsafe void Text(byte[] pixels, string text, int x, int y, int maxWidth, int letters)
+    private static unsafe void Text(byte[] pixels, string text, int x, int y, int maxWidth, int letters, Vector3 color)
     {
         var context = CreateCompatibleDC(HDC.NULL);
         HFONT font = default;
@@ -95,7 +95,7 @@ public static class TablePicture
                 for (var row = 0; row < size.cy; row++)
                     for (var column = 0; column < size.cx; column++)
                         if (ink[(row * size.cx + column) * 4] is > 0 and var strength)
-                            Blend(pixels, x - size.cx / 2 + column, y - size.cy / 2 + row, Ivory, strength / 255f);
+                            Blend(pixels, x - size.cx / 2 + column, y - size.cy / 2 + row, color, strength / 255f);
             }
         }
         finally
