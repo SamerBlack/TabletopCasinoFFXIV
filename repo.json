@@ -1,0 +1,26 @@
+[
+  {
+    "Author": "samer",
+    "Name": "Tabletop Casino",
+    "InternalName": "TabletopCasino",
+    "AssemblyVersion": "0.1.0.0",
+    "TestingAssemblyVersion": "0.1.0.0",
+    "Punchline": "Roulette and blackjack with other players at 3D tables.",
+    "Description": "Type /casino",
+    "ApplicableVersion": "any",
+    "RepoUrl": "https://github.com/SamerBlack/TabletopCasinoFFXIV",
+    "IconUrl": "https://raw.githubusercontent.com/SamerBlack/TabletopCasinoFFXIV/master/TabletopCasino/images/icon.png",
+    "Tags": [
+      "utility"
+    ],
+    "DalamudApiLevel": 15,
+    "LoadPriority": 0,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "AcceptsFeedback": true,
+    "LastUpdate": 1798274344,
+    "DownloadLinkInstall": "https://github.com/SamerBlack/TabletopCasinoFFXIV/releases/download/v0.1.0.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/SamerBlack/TabletopCasinoFFXIV/releases/download/v0.1.0.0/latest.zip",
+    "DownloadLinkTesting": "https://github.com/SamerBlack/TabletopCasinoFFXIV/releases/download/v0.1.0.0/latest.zip"
+  }
+]

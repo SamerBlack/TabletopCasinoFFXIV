@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.1.0.0</Version>
+    <Author>samer</Author>
+    <Name>Tabletop Casino</Name>
+    <Punchline>Roulette and blackjack with other players at 3D tables.</Punchline>
+    <Description>Type /casino</Description>
+    <RepoUrl>https://github.com/SamerBlack/TabletopCasinoFFXIV</RepoUrl>
+    <IconUrl>https://raw.githubusercontent.com/SamerBlack/TabletopCasinoFFXIV/master/TabletopCasino/images/icon.png</IconUrl>
+    <Tags>utility</Tags>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- For the copy under Dev Tools. Everyone else gets it from IconUrl. -->
+  <ItemGroup>
+    <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" Condition="Exists('images\icon.png')" />
+  </ItemGroup>
+</Project>
