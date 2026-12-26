@@ -7,9 +7,10 @@ Design and order of work: `docs/superpowers/specs/2026-12-26-tabletop-casino-des
 Open work and the in-game test list: `TODO.md`. For how add-ons are built, tested and released, use the skill `making-ffxiv-addons`.
 
 ## Where things are
-- `TabletopCasino/Core/`: no game code, compiled into the tests too. Keep it that way. `RouletteLayout.cs` (sizes, fields on the cloth), `WheelSpin.cs` (wheel and ball from time and result), `TableShapes.cs` (models), `Mesh.cs`, `PrintPlan.cs` (where things are in the printed picture), `Placement.cs` (where the table goes).
-- `TabletopCasino/World/`: `TableRenderer.cs` (Direct3D) and `TablePicture.cs` (numbers and lines on cloth and wheel) have no game code and are tested off-screen. `GameScene.cs` (camera, depth and menus from the game), `ShownTable.cs` (place, spin, remove), `WorldTables.cs` (when tables show).
-- `TabletopCasino/Plugin.cs`: entry, command, services. `TabletopCasino/Windows/`: windows.
+- `TabletopCasino/Core/`: no game code, compiled into the tests too. Keep it that way. `RouletteLayout.cs` (sizes, fields on the cloth), `WheelSpin.cs` (wheel and ball from time and result), `TableShapes.cs` (models), `Mesh.cs`, `PrintPlan.cs` (where things are in the printed picture), `Placement.cs` (where the table goes), `RouletteBets.cs` (every bet, and which one a click means), `RouletteTable.cs` (my seat, table and bets, as told by the server), `ServerLink.cs` (connection), `Messages.cs`, `ChipStack.cs` (chips on the cloth), `Scramble.cs` (ids).
+- `TabletopCasino/World/`: `TableRenderer.cs` (Direct3D) and `TablePicture.cs` (numbers and lines on cloth and wheel) have no game code and are tested off-screen. `GameScene.cs` (camera, depth and menus from the game), `ShownTable.cs` (fading, wheel and chips at this moment), `WorldTables.cs` (when tables show), `Surroundings.cs` (who and where the player is, room for a table).
+- `TabletopCasino/Plugin.cs`: entry, command, services. `TabletopCasino/Windows/`: `MainWindow.cs`, `RouletteField.cs` (the flat field to bet on).
+- `server/`: Cloudflare Worker with one Durable Object per place. `src/index.js` (tables, rounds), `src/roulette.js` (bets, chance, payouts), `PROTOCOL.md` (every message). It only runs on this PC so far: `Start practice server.cmd`. `npm run deploy` would put it online, so only when the user says so.
 
 ## Build and test
 ```
@@ -18,7 +19,12 @@ dotnet build tests
 dotnet test tests --no-build --filter "FullyQualifiedName!~RendererTests"
 dotnet test tests --no-build --filter "FullyQualifiedName~RendererTests"
 ```
-The last two can run at the same time. The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
+The last two can run at the same time. The server, after `npm install` in `server/`:
+```
+npm test
+npm run test:plugin   # the add-on against a real server, after dotnet build tests
+```
+ The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
 
 Windows and anything that reads the game can only be tested in game, by the user.
 
@@ -32,6 +38,10 @@ Windows and anything that reads the game can only be tested in game, by the user
 - Windows with gil say that payment is on trust.
 
 ## Gotchas
+- The server decides everything. The add-on shows odds, but never works out what is won.
+- The names of bets are the same in `RouletteBets.cs` and `server/src/roulette.js`. `npm run test:plugin` checks that they mean the same.
+- The saved seat holds a secret key. Never show or log it, nor names or ids.
+- My own newest bets come from `RouletteTable.Bets`, because the server may not have them yet. `count` says which ones it has.
 - The dealer stands at -Z looking towards +Z. The players stand at +Z, with the wheel at their left (-X).
 - Angles on the wheel grow clockwise from above. The game's own turning (`CreateRotationY`) goes the other way, so the wheel is drawn with minus its angle.
 - The game's depth runs backwards: 1 is close, 0 is far.

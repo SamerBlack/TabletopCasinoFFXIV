@@ -1,0 +1,14 @@
+{
+  "name": "tabletop-casino-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "test:plugin": "node test/with-server.js dotnet test ../tests --no-build --filter \"FullyQualifiedName~RouletteTableTests\"",
+    "local": "wrangler dev --ip 127.0.0.1 --port 8798",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.2"
+  }
+}

@@ -8,7 +8,7 @@ public class ShapeTests
 {
     public static IEnumerable<object[]> Shapes() => new (string, Func<Mesh>)[]
     {
-        ("table", TableShapes.Table), ("leg", TableShapes.Leg), ("bowl", TableShapes.Bowl), ("rotor", TableShapes.Rotor), ("ball", TableShapes.Ball), ("shadow", TableShapes.Shadow),
+        ("table", TableShapes.Table), ("leg", TableShapes.Leg), ("bowl", TableShapes.Bowl), ("rotor", TableShapes.Rotor), ("ball", TableShapes.Ball), ("shadow", TableShapes.Shadow), ("chip", () => TableShapes.PlayerChip(Vector4.One)),
     }.Select(s => new object[] { s.Item1, s.Item2 });
 
     [Theory]

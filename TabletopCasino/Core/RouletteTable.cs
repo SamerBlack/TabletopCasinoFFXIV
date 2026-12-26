@@ -1,0 +1,270 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Numerics;
+
+namespace TabletopCasino.Core;
+
+// Where this player sits. Saved, so a crash doesn't lose the table. The key must never be shown or logged.
+public sealed class Seat
+{
+    public string Player { get; set; } = "";
+    public string Place { get; set; } = "";
+    public string Table { get; set; } = "";
+    public string Key { get; set; } = "";
+}
+
+// This player's roulette table, as told by the server, and the bets they are placing. What is won is never worked out here: the server is the referee.
+public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = null) : IDisposable
+{
+    public const double ClosingTime = 5; // seconds, for the countdown
+    private const double SendEvery = 0.15; // the server takes 10 messages a second
+
+    private static readonly Dictionary<string, long> NoBets = [];
+
+    private ServerLink? link;
+    private (string Server, string Place, string Player)? connection;
+    private bool upToDate, unsent;
+    private double sentAt;
+    private long count; // of the newest bets that were sent
+    private readonly List<Dictionary<string, long>> history = []; // my bets after each click, for Undo
+    private Dictionary<string, long> before = NoBets; // in the round before
+
+    // Seconds on a fine clock, for the ball
+    public static double Now => Stopwatch.GetElapsedTime(0).TotalSeconds;
+
+    public LinkState State => link?.State ?? LinkState.Off;
+    public Seat? Seat { get; private set; } = saved;
+    public string? Notice { get; private set; }
+    // The number that came up last, and what this player won (more than 0) or lost with it
+    public (int Number, long Net)? Outcome { get; private set; }
+
+    private RouletteGame? game;
+    public RouletteGame? Game => Elsewhere ? null : game;
+
+    // The table is in another place, or belongs to another character
+    public bool Elsewhere => Seat != null && (Seat.Place != connection?.Place || Seat.Player != connection?.Player);
+    // Buttons only work while this is true
+    public bool Ready => State == LinkState.Online && upToDate && Seat != null && Game != null;
+    public bool CanOpen => State == LinkState.Online && (Seat == null || Elsewhere);
+    public bool CanBet => Ready && Game!.Phase is Phase.Open or Phase.Closing;
+    public bool CanSpin => Ready && Game!.Phase == Phase.Open;
+
+    public PlayerAtTable? Me => Game?.Players.FirstOrDefault(p => p.Player == Seat?.Player);
+    public IReadOnlyDictionary<string, long> Bets => history.Count > 0 ? history[^1] : NoBets;
+    public long OnTable => Bets.Values.Sum();
+    // Chips that aren't on the table. While they are being paid, Chips no longer counts the bets.
+    public long Free => Me is not { } me ? 0 : Game!.Phase == Phase.Paying ? me.Chips : me.Chips - OnTable;
+    public bool CanUndo => CanBet && history.Count > 1;
+    public bool CanRepeat => CanBet && before.Count > 0 && before.Values.Sum() <= Free;
+
+    public event Action? SeatChanged;
+
+    // Does nothing when already connected this way
+    public void Connect(string server, string place, string player)
+    {
+        if (connection == (server, place, player))
+            return;
+        Disconnect();
+        connection = (server, place, player);
+        link = new ServerLink(server, place, player, firstRetry);
+    }
+
+    public void Disconnect()
+    {
+        link?.Dispose();
+        link = null;
+        connection = null;
+        upToDate = false;
+    }
+
+    public void Dispose() => link?.Dispose();
+
+    // Call every frame
+    public void Update()
+    {
+        while (link is { } current && current.Messages.TryDequeue(out var message))
+        {
+            if (message == null)
+                upToDate = false;
+            else
+                Handle(message);
+        }
+        if (unsent && CanBet && Now - sentAt > SendEvery)
+            SendBets();
+    }
+
+    // What the player does
+
+    public void Open(Spot spot)
+    {
+        if (!CanOpen)
+            return;
+        Notice = null;
+        link!.Send(new { type = "open", position = Numbers(spot.Position), rotation = spot.Rotation, legs = Numbers(spot.Legs) });
+    }
+
+    public void Move(Spot spot)
+    {
+        if (CanSpin)
+            link!.Send(new { type = "move", table = game!.Id, position = Numbers(spot.Position), rotation = spot.Rotation, legs = Numbers(spot.Legs) });
+    }
+
+    // Without a connection it is only forgotten here. The server closes it by itself after a while.
+    public void Close()
+    {
+        if (Ready)
+            link!.Send(new { type = "close", table = game!.Id });
+        else
+            LeaveSeat();
+    }
+
+    public void Spin()
+    {
+        if (!CanSpin)
+            return;
+        if (unsent)
+            SendBets();
+        link!.Send(new { type = "spin", table = game!.Id });
+    }
+
+    public void Place(string bet, long chips)
+    {
+        if (!CanBet || chips <= 0 || chips > Free)
+            return;
+        Change(new Dictionary<string, long>(Bets) { [bet] = Bets.GetValueOrDefault(bet) + chips });
+    }
+
+    public void Undo()
+    {
+        if (!CanUndo)
+            return;
+        history.RemoveAt(history.Count - 1);
+        unsent = true;
+    }
+
+    public void Clear()
+    {
+        if (CanBet && Bets.Count > 0)
+            Change([]);
+    }
+
+    // The bets of the round before, on top of those already there
+    public void Repeat()
+    {
+        if (!CanRepeat)
+            return;
+        var bets = new Dictionary<string, long>(Bets);
+        foreach (var (name, chips) in before)
+            bets[name] = bets.GetValueOrDefault(name) + chips;
+        Change(bets);
+    }
+
+    private void Change(Dictionary<string, long> bets)
+    {
+        history.Add(bets);
+        unsent = true;
+    }
+
+    private void SendBets()
+    {
+        link!.Send(new { type = "bet", table = game!.Id, count = ++count, bets = Bets });
+        (unsent, sentAt) = (false, Now);
+    }
+
+    private static float[] Numbers(Vector3 v) => [v.X, v.Y, v.Z];
+    private static float[] Numbers(Vector4 v) => [v.X, v.Y, v.Z, v.W];
+
+    // What the server says
+
+    private void Handle(ServerMessage m)
+    {
+        switch (m.Type)
+        {
+            case "welcome" when Seat != null && !Elsewhere:
+                link!.Send(new { type = "sit", table = Seat.Table, key = Seat.Key });
+                break;
+            case "seat" when m is { Table: not null, Key: not null }:
+                LeaveSeat();
+                Seat = new Seat { Player = connection!.Value.Player, Place = connection.Value.Place, Table = m.Table, Key = m.Key };
+                SeatChanged?.Invoke();
+                break;
+            case "table" when m.Id != null && m.Id == Seat?.Table:
+                Show(m);
+                break;
+            case "gone" when m.Table == Seat?.Table:
+                LeaveSeat();
+                break;
+            case "no":
+                Refused(m);
+                break;
+        }
+    }
+
+    private void Show(ServerMessage m)
+    {
+        if (RouletteGame.From(m, game, Now) is not { } shown)
+            return;
+        var first = !upToDate;
+        (game, upToDate) = (shown, true);
+        if (Me is not { } me)
+            return;
+        if (first)
+            count = Math.Max(count, me.Count);
+        if (shown.Phase is Phase.Rolling or Phase.Paying)
+        {
+            if (me.Bets.Count > 0)
+                before = me.Bets;
+            Outcome = shown.Phase == Phase.Paying && me.Won != null && shown.Last.Count > 0 ? (shown.Last[0], me.Won.Back - me.Bets.Values.Sum()) : null;
+            unsent = false; // too late
+        }
+        // While newer bets are on their way, those here are right
+        if (!unsent && me.Count >= count)
+            TakeBets(me);
+    }
+
+    private void TakeBets(PlayerAtTable me)
+    {
+        if (history.Count > 0 && Bets.Count == me.Bets.Count && me.Bets.All(b => Bets.GetValueOrDefault(b.Key) == b.Value))
+            return;
+        history.Clear();
+        if (me.Bets.Count > 0)
+            history.Add(NoBets);
+        history.Add(me.Bets);
+    }
+
+    private void Refused(ServerMessage m)
+    {
+        switch (m.About)
+        {
+            case "sit":
+                LeaveSeat();
+                Notice = "Your last table was closed because you were away.";
+                break;
+            case "bet":
+                unsent = false;
+                if (Me is { } me)
+                    TakeBets(me);
+                break;
+            case "open":
+                Notice = m.Reason switch
+                {
+                    "playing" => "Your last table is still open. It closes 5 minutes after you left it.",
+                    "full" => "There are too many tables here.",
+                    _ => "The table couldn't be opened.",
+                };
+                break;
+        }
+    }
+
+    private void LeaveSeat()
+    {
+        (game, Outcome, Notice, upToDate, unsent, before, count) = (null, null, null, false, false, NoBets, 0);
+        history.Clear();
+        if (Seat == null)
+            return;
+        Seat = null;
+        SeatChanged?.Invoke();
+    }
+}

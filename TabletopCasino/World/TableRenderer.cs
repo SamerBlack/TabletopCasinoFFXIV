@@ -12,7 +12,7 @@ namespace TabletopCasino.World;
 
 // Rotation is where the players' side points, in radians, the same way the game turns characters. No ball before the first spin.
 // Legs: how much further than usual each leg reaches down, on uneven ground.
-public readonly record struct PlacedTable(Vector3 Position, float Rotation, BallSpot? Ball = null, Vector4 Legs = default, float Opacity = 1);
+public readonly record struct PlacedTable(Vector3 Position, float Rotation, BallSpot? Ball = null, Vector4 Legs = default, float Opacity = 1, IReadOnlyList<ChipStack>? Chips = null);
 
 public unsafe struct SceneInput
 {
@@ -383,7 +383,9 @@ public sealed unsafe class TableRenderer : IDisposable
     private readonly ID3D11DepthStencilState* solid;
     private readonly ID3D11DepthStencilState* seeThrough;
 
+    private const float ChipSize = 1.2f; // a little larger than the bank's, to be seen from where the players stand
     private readonly Part table, leg, bowl, rotor, ball, shadow;
+    private readonly Part[] chips;
 
     private int width, height;
     private ID3D11Texture2D* smooth;
@@ -486,6 +488,7 @@ public sealed unsafe class TableRenderer : IDisposable
             rotor = Add(TableShapes.Rotor());
             ball = Add(TableShapes.Ball());
             shadow = Add(TableShapes.Shadow());
+            chips = TableShapes.PlayerColors.Select(color => Add(TableShapes.PlayerChip(color))).ToArray();
             vertices = MakeBuffer<Vertex>(CollectionsMarshal.AsSpan(allVertices), D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER);
             indices = MakeBuffer<int>(CollectionsMarshal.AsSpan(allIndices), D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER);
             constants = MakeBuffer<Constants>([default], D3D11_BIND_FLAG.D3D11_BIND_CONSTANT_BUFFER);
@@ -652,9 +655,19 @@ public sealed unsafe class TableRenderer : IDisposable
                 DrawPart(leg, TableShapes.LongLeg(placed.Legs[i]) * Place(placed, TableShapes.Legs[i]), tint, 0.02f);
             context->OMSetDepthStencilState(seeThrough, 0);
             DrawPart(shadow, Matrix4x4.CreateScale(0.47f, 1, 0.47f) * Place(placed, middle + new Vector3(0, 0.002f, 0)), tint, 0.02f);
+            foreach (var stack in placed.Chips ?? [])
+                DrawPart(shadow, Matrix4x4.CreateScale(0.034f, 1, 0.034f) * Place(placed, new Vector3(stack.X, RouletteLayout.TopY + 0.002f, stack.Z)), tint, 0.02f);
             context->OMSetDepthStencilState(solid, 0);
             DrawPart(bowl, Place(placed, middle), tint, 0.02f);
             DrawPart(rotor, Matrix4x4.CreateRotationY(-(placed.Ball?.Rotor ?? 0)) * Place(placed, middle), tint, 0.02f);
+            foreach (var stack in placed.Chips ?? [])
+                for (var i = 0; i < stack.Count; i++)
+                {
+                    // Nobody stacks chips perfectly
+                    var (askewX, askewZ) = MathF.SinCos(i * 2.4f + stack.X * 90);
+                    var at = new Vector3(stack.X + askewX * 0.0008f, RouletteLayout.TopY + 0.0025f + i * TableShapes.ChipHeight * ChipSize, stack.Z + askewZ * 0.0008f);
+                    DrawPart(chips[stack.Color % chips.Length], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(i * 1.3f) * Place(placed, at), tint, 0.02f);
+                }
             if (placed.Ball is not { Visible: true } spot)
                 continue;
             var (sin, cos) = MathF.SinCos(spot.Angle);

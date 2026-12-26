@@ -15,6 +15,9 @@ public static class TableShapes
     private static readonly Vector4 Red = Rgb(0xa3161b), Black = Rgb(0x141417), Green = Rgb(0x0f7a45);
     private static readonly Vector4[] ChipColors = [Rgb(0x8e1b22), Rgb(0x1d2f6f), Rgb(0x14603c), Rgb(0x1a1a1d), Rgb(0x55256b), Rgb(0xb5651d)];
 
+    // One for each player at a table
+    public static readonly Vector4[] PlayerColors = [Rgb(0x1f4fb0), Rgb(0xb5651d), Rgb(0x6b2a86), Rgb(0x1c8a8a), Rgb(0xa3161b), Rgb(0x2a2a2e), Rgb(0xb03a7a), Rgb(0x6f7a1f)];
+
     // Where the legs stand. The numbers in a Vector4 about legs are in this order.
     public static readonly Vector3[] Legs = [new(-1.16f, 0, -0.41f), new(1.16f, 0, -0.41f), new(-1.16f, 0, 0.41f), new(1.16f, 0, 0.41f)];
 
@@ -100,7 +103,16 @@ public static class TableShapes
         }
     }
 
-    private const float ChipHeight = 0.0062f, ChipRadius = 0.0205f;
+    // One chip of a player, with its middle at 0, 0, 0
+    public static Mesh PlayerChip(Vector4 color)
+    {
+        var mesh = new Mesh();
+        Chip(mesh, Vector3.Zero, color, 0, true);
+        return mesh;
+    }
+
+    public const float ChipHeight = 0.0062f;
+    private const float ChipRadius = 0.0205f;
 
     // Light marks on the edge, and gold in the middle. The top is only needed where it shows.
     private static void Chip(Mesh mesh, Vector3 at, Vector4 color, float turn, bool top)

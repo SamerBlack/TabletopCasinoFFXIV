@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using TabletopCasino.Core;
+
+namespace TabletopCasino.Windows;
+
+// The flat field in the window, with the same measures as the cloth on the 3D table
+public static class RouletteField
+{
+    private static readonly uint Felt = Color(0x0c5a3b), Line = Color(0xe8c478), Ivory = Color(0xf6f0de), Red = Color(0xaa121a), Black = Color(0x101013),
+        Chip = ImGui.ColorConvertFloat4ToU32(TableShapes.PlayerColors[0]), Hover = ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.28f)), Winner = Color(0xffd95e);
+
+    // Returns the bet that was clicked, or null. winner: the number to light up.
+    public static Bet? Draw(float width, IReadOnlyDictionary<string, long> bets, bool open, long chip, int? winner)
+    {
+        var cloth = RouletteLayout.Printed;
+        var scale = width / (cloth.Right - cloth.Left);
+        var origin = ImGui.GetCursorScreenPos();
+        Vector2 At(float x, float z) => origin + new Vector2(x - cloth.Left, z - cloth.Top) * scale;
+        var size = new Vector2(width, (cloth.Bottom - cloth.Top) * scale);
+        var clicked = ImGui.InvisibleButton("field", size);
+        var mouse = (ImGui.GetMousePos() - origin) / scale;
+        var aimed = open && ImGui.IsItemHovered() ? RouletteBets.At(mouse.X + cloth.Left, mouse.Y + cloth.Top) : null;
+
+        var list = ImGui.GetWindowDrawList();
+        list.AddRectFilled(origin, origin + size, Felt, 4);
+        var thick = MathF.Max(1, scale * 0.0035f);
+        foreach (var (index, field) in RouletteLayout.Fields.Index())
+        {
+            var (from, to) = (At(field.Area.Left, field.Area.Top), At(field.Area.Right, field.Area.Bottom));
+            var (middle, half) = ((from + to) / 2, (to - from) / 2);
+            var paint = field.Color == FieldColor.Red ? Red : Black;
+            if (field.Text is "RED" or "BLACK")
+            {
+                var (x, y) = (new Vector2(half.X * 0.85f, 0), new Vector2(0, half.Y * 0.75f));
+                list.AddQuadFilled(middle - x, middle - y, middle + x, middle + y, paint);
+                list.AddQuad(middle - x, middle - y, middle + x, middle + y, Ivory, thick);
+            }
+            else if (field.Color != FieldColor.Cloth)
+                list.AddRectFilled(middle - half * 0.82f, middle + half * 0.82f, paint, half.X * 0.8f);
+            if (index <= 36 && aimed?.Numbers.Contains(index) == true)
+                list.AddRectFilled(from, to, Hover);
+            list.AddRect(from, to, Line, 0, ImDrawFlags.None, thick);
+            if (field.Text is not ("RED" or "BLACK"))
+                Text(list, middle, scale * (index <= 36 ? 0.052f : 0.036f), Ivory, field.Text);
+            if (index == winner)
+                list.AddRect(from, to, Winner, 0, ImDrawFlags.None, thick * 3.5f);
+        }
+
+        var radius = scale * 0.023f;
+        void Stack(Bet bet, string text, uint color)
+        {
+            var middle = At(bet.X, bet.Z);
+            list.AddCircleFilled(middle, radius, color, 24);
+            list.AddCircle(middle, radius, Ivory, 24, thick);
+            Text(list, middle, radius * (text.Length > 3 ? 0.85f : 1.05f), Ivory, text);
+        }
+        foreach (var (name, amount) in bets)
+            if (RouletteBets.All.TryGetValue(name, out var bet))
+                Stack(bet, Short(amount), Chip);
+        if (aimed == null)
+            return null;
+        if (!bets.ContainsKey(aimed.Name))
+            Stack(aimed, Short(chip), ImGui.ColorConvertFloat4ToU32(TableShapes.PlayerColors[0] with { W = 0.55f }));
+        ImGui.SetTooltip($"{aimed.Label}\nPays {aimed.Pays} to 1{(bets.TryGetValue(aimed.Name, out var mine) ? $"\nYour bet: {MainWindow.Money(mine)}" : "")}");
+        return clicked ? aimed : null;
+    }
+
+    private static string Short(long amount) => amount switch
+    {
+        >= 1_000_000 => Rounded(amount / 1_000_000m) + "m",
+        >= 1000 => Rounded(amount / 1000m) + "k",
+        _ => $"{amount}",
+    };
+
+    // Never more than there is
+    private static string Rounded(decimal amount) => FormattableString.Invariant($"{(amount >= 100 ? decimal.Floor(amount) : decimal.Floor(amount * 10) / 10):0.#}");
+
+    private static void Text(ImDrawListPtr list, Vector2 middle, float height, uint color, string text)
+    {
+        var size = ImGui.CalcTextSize(text) * (height / ImGui.GetFontSize());
+        list.AddText(ImGui.GetFont(), height, middle - size / 2, color, text);
+    }
+
+    private static uint Color(int rgb) => ImGui.ColorConvertFloat4ToU32(TableShapes.Rgb(rgb));
+}

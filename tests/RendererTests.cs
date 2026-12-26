@@ -79,6 +79,25 @@ public sealed unsafe class RendererTests : IDisposable
     }
 
     [Fact]
+    public void Chips_lie_where_they_were_bet()
+    {
+        ChipStack Stack(string bet, int count, int color) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, count, color);
+        var from = Look(Spot(0.3f, 1.25f, 0.55f), Spot(0.3f, 0.53f, -0.02f));
+        var without = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = from });
+        table[0] = table[0] with { Chips = [Stack("17", 5, 0), Stack("17-20", 1, 0), Stack("25-26-28-29", 3, 1), Stack("0-1-2", 2, 2), Stack("red", 12, 0), Stack("dozen1", 4, 3), Stack("7-8-9-10-11-12", 2, 4), Stack("column1", 1, 5)] };
+        var with = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = from });
+        Save(with, "chips.bmp");
+        int Changed(string bet)
+        {
+            var p = Vector4.Transform(new Vector4(Spot(RouletteBets.All[bet].X, RouletteLayout.TopY + 0.008f, RouletteBets.All[bet].Z), 1), from);
+            var at = ((int)((0.5f - p.Y / p.W / 2) * Height) * Width + (int)((p.X / p.W / 2 + 0.5f) * Width)) * 4;
+            return Enumerable.Range(at, 3).Sum(i => Math.Abs(with.Rgba[i] - without.Rgba[i]));
+        }
+        Assert.All(["17-20", "25-26-28-29", "0-1-2", "dozen1"], (string bet) => Assert.True(Changed(bet) > 20, bet));
+        Assert.All(["2", "36", "dozen3", "odd"], (string bet) => Assert.Equal(0, Changed(bet)));
+    }
+
+    [Fact]
     public void Fading_makes_the_whole_table_see_through()
     {
         table[0] = table[0] with { Opacity = 0.25f };
