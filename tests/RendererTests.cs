@@ -1,0 +1,297 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using TabletopCasino.Core;
+using TabletopCasino.World;
+using TerraFX.Interop.DirectX;
+using TerraFX.Interop.Windows;
+using static TerraFX.Interop.Windows.Windows;
+
+// Draws the table off-screen, on Windows' built-in software graphics, with a made-up scene around it
+public sealed unsafe class RendererTests : IDisposable
+{
+    private const int Width = 960, Height = 540;
+    private const float Near = 0.1f;
+
+    private readonly ID3D11Device* device;
+    private readonly ID3D11DeviceContext* context;
+    private readonly TableRenderer renderer;
+    private readonly PlacedTable[] table = [new(new Vector3(100, 5, -40), 0.4f, WheelSpin.At(100, 17))];
+    private readonly Matrix4x4 facing = Look(Spot(0, 2.3f, 2.3f), Spot(0, 0.75f, 0));
+
+    // A place measured from the table: x along it, z towards the players
+    private static Vector3 Spot(float x, float y, float z) => new Vector3(100, 5, -40) + Vector3.Transform(new Vector3(x, y, z), Matrix4x4.CreateRotationY(0.4f));
+
+    public RendererTests()
+    {
+        ID3D11Device* d;
+        ID3D11DeviceContext* c;
+        Check(DirectX.D3D11CreateDevice(null, D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_WARP, default, 0, null, 0, D3D11.D3D11_SDK_VERSION, &d, null, &c));
+        device = d;
+        context = c;
+        renderer = new TableRenderer(device);
+    }
+
+    public void Dispose()
+    {
+        renderer.Dispose();
+        context->Release();
+        device->Release();
+    }
+
+    [Fact]
+    public void Table_is_drawn_and_the_rest_stays_clear()
+    {
+        var picture = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing });
+        Assert.Equal(255, Alpha(picture, Width / 2, Height / 2));
+        Assert.Equal(0, Alpha(picture, 2, 2));
+        Assert.InRange(Covered(picture), 0.1, 0.7);
+        Save(picture, "table.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(-0.8f, 1.9f, 0.75f), Spot(-0.8f, 0.92f, 0)) }), "wheel.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.45f, 1.9f, 0.6f), Spot(0.45f, 0.92f, 0)) }), "cloth.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(2.5f, 1.7f, 5), Spot(0, 0.75f, 0)) }), "far.bmp");
+    }
+
+    // The colour under the ball's pocket is the colour of the number, so picture, wheel and result agree
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(17, 2)]
+    [InlineData(32, 0)]
+    public void The_wheel_shows_the_result(int result, int strongest)
+    {
+        var spot = WheelSpin.At(100, result);
+        var (sin, cos) = MathF.SinCos(WheelSpin.PocketAngle(result));
+        var at = Spot(RouletteLayout.WheelX + cos * spot.Radius, RouletteLayout.TopY, sin * spot.Radius);
+        table[0] = table[0] with { Ball = spot with { Visible = false } };
+        var from = Look(at + new Vector3(0, 0.5f, 0.001f), at);
+        var seen = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = from }).Rgba.AsSpan((Height / 2 * Width + Width / 2) * 4, 3).ToArray();
+        if (strongest == 2) Assert.True(seen.Max() < 90);
+        else Assert.True(seen[strongest] > 1.5 * seen[1 - strongest]);
+        // And the ball is what lies there
+        table[0] = table[0] with { Ball = spot };
+        var ball = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = from }).Rgba.AsSpan((Height / 2 * Width + Width / 2) * 4, 3).ToArray();
+        Assert.True(ball.Min() > 120);
+    }
+
+    [Fact]
+    public void Fading_makes_the_whole_table_see_through()
+    {
+        table[0] = table[0] with { Opacity = 0.25f };
+        var picture = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing });
+        Assert.InRange(Alpha(picture, Width / 2, Height / 2), 60, 200);
+        table[0] = table[0] with { Opacity = 0 };
+        Assert.Equal(0, Covered(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing })));
+    }
+
+    [Fact]
+    public void Slopes_can_be_drawn()
+    {
+        table[0] = table[0] with { Legs = new Vector4(0.25f, 0, 0.25f, 0), Ball = WheelSpin.At(2, 17) };
+        var picture = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(-0.6f, 1.2f, 3.2f), Spot(0, 0.5f, 0)) });
+        Assert.True(Covered(picture) > 0.05);
+        Save(picture, "slope.bmp");
+    }
+
+    [Theory]
+    [InlineData(0.5f, false)]
+    [InlineData(50f, true)]
+    public void Only_things_in_front_hide_the_table(float distance, bool visible)
+    {
+        var depth = Texture(Width, Height, (_, _) => Near / distance);
+        var picture = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing, Depth = depth, DepthScale = Vector2.One });
+        Assert.Equal(visible, Covered(picture) > 0);
+        depth->Release();
+    }
+
+    [Fact]
+    public void Empty_sky_does_not_hide_the_table()
+    {
+        var depth = Texture(Width, Height, (_, _) => 0);
+        Assert.True(Covered(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing, Depth = depth, DepthScale = Vector2.One })) > 0);
+        depth->Release();
+    }
+
+    // The table is as dark as the ground around it, takes on some of its color, and doesn't mind menus or things in front
+    [Fact]
+    public void Takes_the_light_of_the_ground()
+    {
+        (double Red, double Green, double Blue) Light((int R, int G, int B) ground, string name, bool menu = false)
+        {
+            using var fresh = new TableRenderer(device);
+            var screen = Screen((x, _) => menu && x < Width / 2 ? (255, 0, 255, 255) : (ground.R, ground.G, ground.B, 0));
+            var picture = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing, Screen = screen, MenuMask = menu ? screen : null }, fresh);
+            screen->Release();
+            Save(picture, name, ground);
+            var at = Enumerable.Range(0, Width * Height).Where(i => i % Width > Width / 2 && picture.Rgba[i * 4 + 3] == 255).ToList(); // the half without the menu
+            double Mean(int channel) => at.Average(i => picture.Rgba[i * 4 + channel]);
+            return (Mean(0), Mean(1), Mean(2));
+        }
+        var day = Light((125, 120, 110), "light-day.bmp");
+        var night = Light((22, 27, 42), "light-night.bmp");
+        var sunset = Light((150, 95, 55), "light-sunset.bmp");
+        Assert.True(night.Green < day.Green * 0.7);
+        Assert.True(night.Blue / night.Red > day.Blue / day.Red);
+        Assert.True(sunset.Red / sunset.Blue > day.Red / day.Blue);
+        var withMenu = Light((125, 120, 110), "light-menu.bmp", menu: true);
+        Assert.Equal(day.Green, withMenu.Green, 2.0);
+    }
+
+    // Upscaling: the game only fills the top left part of its depth picture
+    [Fact]
+    public void Depth_lines_up_when_only_part_of_it_is_used()
+    {
+        // Something close by covers the left half of the screen, which is the left quarter of this picture
+        var depth = Texture(Width, Height, (x, _) => x < Width / 4 ? Near / 0.5f : 0);
+        var picture = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing, Depth = depth, DepthScale = new Vector2(0.5f, 0.5f) });
+        Assert.Equal(0, Alpha(picture, Width / 2 - 4, Height / 2));
+        Assert.Equal(255, Alpha(picture, Width / 2 + 4, Height / 2));
+        depth->Release();
+    }
+
+    [Fact]
+    public void Game_menus_stay_on_top()
+    {
+        var menus = Texture(Width, Height, (x, _) => x < Width / 2 ? 1 : 0, DXGI_FORMAT.DXGI_FORMAT_A8_UNORM);
+        var picture = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing, MenuMask = menus });
+        Assert.Equal(0, Alpha(picture, Width / 2 - 4, Height / 2));
+        Assert.Equal(255, Alpha(picture, Width / 2 + 4, Height / 2));
+        menus->Release();
+    }
+
+    [Fact]
+    public void Nothing_shows_when_the_camera_looks_away()
+    {
+        var away = Look(Spot(0, 2.3f, 2.3f), Spot(0, 3.9f, 4.6f));
+        Assert.Equal(0, Covered(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = away })));
+    }
+
+    [Fact]
+    public void Keeps_drawing_after_the_window_changes_size()
+    {
+        Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing });
+        var picture = Draw(new SceneInput { Width = 640, Height = 360, ViewProjection = facing });
+        Assert.Equal((640, 360), (picture.Width, picture.Height));
+        Assert.Equal(255, Alpha(picture, 320, 180));
+    }
+
+    // Players read the numbers from left to right, with the wheel at their left
+    [Fact]
+    public void Table_is_not_mirrored()
+    {
+        float Across(Vector3 at) { var p = Vector4.Transform(new Vector4(at, 1), facing); return p.X / p.W; }
+        Assert.True(Across(Spot(RouletteLayout.WheelX, 0.92f, 0)) < Across(Spot(RouletteLayout.Number(2).Left, 0.92f, 0)));
+        Assert.True(Across(Spot(RouletteLayout.Number(2).Left, 0.92f, 0)) < Across(Spot(RouletteLayout.Number(35).Left, 0.92f, 0)));
+    }
+
+    // The game's camera: right-handed, with depth running from 1 up close to 0 far away
+    private static Matrix4x4 Look(Vector3 from, Vector3 to)
+    {
+        var scale = 1 / MathF.Tan(0.39f);
+        var lens = new Matrix4x4(scale * Height / Width, 0, 0, 0, 0, scale, 0, 0, 0, 0, 0, -1, 0, 0, Near, 0);
+        return Matrix4x4.CreateLookAt(from, to, Vector3.UnitY) * lens;
+    }
+
+    private sealed record Picture(int Width, int Height, byte[] Rgba);
+
+    private static int Alpha(Picture p, int x, int y) => p.Rgba[(y * p.Width + x) * 4 + 3];
+
+    private static double Covered(Picture p) => Enumerable.Range(0, p.Width * p.Height).Count(i => p.Rgba[i * 4 + 3] > 0) / (double)(p.Width * p.Height);
+
+    private ID3D11ShaderResourceView* Texture(int width, int height, Func<int, int, float> value, DXGI_FORMAT format = DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT)
+    {
+        var bytes = new byte[width * height * (format == DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT ? 4 : 1)];
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+            if (format == DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT)
+                BitConverter.TryWriteBytes(bytes.AsSpan((y * width + x) * 4), value(x, y));
+            else
+                bytes[y * width + x] = (byte)(value(x, y) * 255);
+
+        ID3D11Texture2D* texture;
+        ID3D11ShaderResourceView* view;
+        fixed (byte* data = bytes)
+        {
+            var desc = new D3D11_TEXTURE2D_DESC(format, (uint)width, (uint)height, 1, 1);
+            var start = new D3D11_SUBRESOURCE_DATA { pSysMem = data, SysMemPitch = (uint)(bytes.Length / height) };
+            Check(device->CreateTexture2D(&desc, &start, &texture));
+        }
+        Check(device->CreateShaderResourceView((ID3D11Resource*)texture, null, &view));
+        texture->Release();
+        return view;
+    }
+
+    private ID3D11ShaderResourceView* Screen(Func<int, int, (int R, int G, int B, int A)> color)
+    {
+        var bytes = new byte[Width * Height * 4];
+        for (var i = 0; i < Width * Height; i++)
+        {
+            var (r, g, b, a) = color(i % Width, i / Width);
+            (bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]) = ((byte)r, (byte)g, (byte)b, (byte)a);
+        }
+        ID3D11Texture2D* texture;
+        ID3D11ShaderResourceView* view;
+        fixed (byte* data = bytes)
+        {
+            var desc = new D3D11_TEXTURE2D_DESC(DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, Width, Height, 1, 1);
+            var start = new D3D11_SUBRESOURCE_DATA { pSysMem = data, SysMemPitch = Width * 4 };
+            Check(device->CreateTexture2D(&desc, &start, &texture));
+        }
+        Check(device->CreateShaderResourceView((ID3D11Resource*)texture, null, &view));
+        texture->Release();
+        return view;
+    }
+
+    private Picture Draw(SceneInput scene, TableRenderer? with = null) => Read((with ?? renderer).Draw(scene, table));
+
+    private Picture Read(ID3D11ShaderResourceView* view)
+    {
+        ID3D11Resource* source;
+        view->GetResource(&source);
+        D3D11_TEXTURE2D_DESC desc;
+        ((ID3D11Texture2D*)source)->GetDesc(&desc);
+        desc.Usage = D3D11_USAGE.D3D11_USAGE_STAGING;
+        desc.BindFlags = 0;
+        desc.CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ;
+        ID3D11Texture2D* copy;
+        Check(device->CreateTexture2D(&desc, null, &copy));
+        context->CopyResource((ID3D11Resource*)copy, source);
+        D3D11_MAPPED_SUBRESOURCE map;
+        Check(context->Map((ID3D11Resource*)copy, 0, D3D11_MAP.D3D11_MAP_READ, 0, &map));
+        var (width, height) = ((int)desc.Width, (int)desc.Height);
+        var bytes = new byte[width * height * 4];
+        for (var y = 0; y < height; y++)
+            Marshal.Copy((nint)map.pData + y * (int)map.RowPitch, bytes, y * width * 4, width * 4);
+        context->Unmap((ID3D11Resource*)copy, 0);
+        copy->Release();
+        source->Release();
+        return new Picture(width, height, bytes);
+    }
+
+    // Over a plain grass colour, so shadows and edges can be judged by eye
+    private static void Save(Picture p, string name, (int R, int G, int B)? over = null)
+    {
+        var below = over ?? (105, 125, 80);
+        using var file = new BinaryWriter(File.Create(Path.Combine(AppContext.BaseDirectory, name)));
+        file.Write("BM"u8);
+        file.Write(54 + p.Width * p.Height * 4);
+        file.Write(0);
+        file.Write(54);
+        file.Write(40);
+        file.Write(p.Width);
+        file.Write(-p.Height);
+        file.Write((short)1);
+        file.Write((short)32);
+        file.Write(new byte[24]);
+        for (var i = 0; i < p.Width * p.Height; i++)
+        {
+            var a = p.Rgba[i * 4 + 3] / 255f;
+            foreach (var (channel, ground) in (ReadOnlySpan<(int, int)>)[(2, below.B), (1, below.G), (0, below.R)])
+                file.Write((byte)(p.Rgba[i * 4 + channel] * a + ground * (1 - a)));
+            file.Write((byte)255);
+        }
+    }
+
+    private static void Check(HRESULT result) => Marshal.ThrowExceptionForHR(result);
+}

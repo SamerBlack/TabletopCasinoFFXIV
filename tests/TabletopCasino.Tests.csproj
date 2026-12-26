@@ -4,6 +4,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RollForward>Major</RollForward>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
@@ -13,9 +14,12 @@
     <PackageReference Include="xunit" Version="2.5.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.5.3" />
   </ItemGroup>
-  <!-- Core has no game code, so it is compiled straight into the tests -->
+  <!-- Core and the renderer have no game code, so they are compiled straight into the tests -->
   <ItemGroup>
     <Compile Include="..\TabletopCasino\Core\**\*.cs" LinkBase="Core" />
+    <Compile Include="..\TabletopCasino\World\TableRenderer.cs" LinkBase="World" />
+    <Compile Include="..\TabletopCasino\World\TablePicture.cs" LinkBase="World" />
+    <Reference Include="$(APPDATA)\XIVLauncher\addon\Hooks\dev\TerraFX.Interop.Windows.dll" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

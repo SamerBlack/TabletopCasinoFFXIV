@@ -12,6 +12,11 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <!-- Direct3D. Comes with Dalamud, so it is not shipped with the plugin. -->
+  <ItemGroup>
+    <Reference Include="TerraFX.Interop.Windows" HintPath="$(DalamudLibPath)TerraFX.Interop.Windows.dll" Private="false" />
+  </ItemGroup>
+
   <!-- For the copy under Dev Tools. Everyone else gets it from IconUrl. -->
   <ItemGroup>
     <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" Condition="Exists('images\icon.png')" />
