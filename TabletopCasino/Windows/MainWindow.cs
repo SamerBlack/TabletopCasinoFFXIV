@@ -65,7 +65,7 @@ public sealed class MainWindow : Window
         {
             case LinkState.Offline:
                 ImGui.TextColored(Warning, "The practice server isn't running.");
-                ImGui.TextWrapped("Double-click \"Start practice server\" in the folder TabletopCasinoFFXIV and leave its window open. This window connects by itself.");
+                ImGui.TextWrapped("Double-click \"Practice server\" in the folder TabletopCasinoFFXIV and leave its window open. This window connects by itself.");
                 break;
             case LinkState.Connecting:
                 ImGui.TextUnformatted("Connecting...");

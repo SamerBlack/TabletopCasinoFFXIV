@@ -5,7 +5,7 @@
 - [ ] Switching the add-on off and on again in `/xlplugins` gives no error
 
 ## Test in game: roulette with play chips
-Needs the practice server: double-click `Start practice server.cmd`.
+Needs the practice server: double-click `Practice server.cmd`.
 - [ ] Without the server the window says how to start it, and connects by itself within a few seconds
 - [ ] **Open a roulette table in front of me**: the table appears, and the window shows the field
 - [ ] The field is easy to read, also when the window is made smaller or larger
