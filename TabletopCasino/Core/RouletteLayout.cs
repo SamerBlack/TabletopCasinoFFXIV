@@ -44,13 +44,13 @@ public static class RouletteLayout
         var fields = Enumerable.Range(0, 37)
             .Select(n => new Field($"{n}", Number(n), n == 0 ? FieldColor.Cloth : IsRed(n) ? FieldColor.Red : FieldColor.Black)).ToList();
         for (var row = 0; row < 3; row++)
-            fields.Add(new Field("2:1", new Area(Left + 12 * Cell, Top + row * Row, Left + 13 * Cell, Top + (row + 1) * Row), FieldColor.Cloth));
+            fields.Add(new Field("2 to 1", new Area(Left + 12 * Cell, Top + row * Row, Left + 13 * Cell, Top + (row + 1) * Row), FieldColor.Cloth));
         const float dozens = Top + 3 * Row, halves = dozens + Outside;
         foreach (var (i, text) in new[] { "1st 12", "2nd 12", "3rd 12" }.Index())
             fields.Add(new Field(text, new Area(Left + i * 4 * Cell, dozens, Left + (i + 1) * 4 * Cell, halves), FieldColor.Cloth));
-        foreach (var (i, text) in new[] { "1-18", "Even", "Red", "Black", "Odd", "19-36" }.Index())
+        foreach (var (i, text) in new[] { "1 to 18", "EVEN", "RED", "BLACK", "ODD", "19 to 36" }.Index())
             fields.Add(new Field(text, new Area(Left + i * 2 * Cell, halves, Left + (i + 1) * 2 * Cell, Bottom),
-                text == "Red" ? FieldColor.Red : text == "Black" ? FieldColor.Black : FieldColor.Cloth));
+                text == "RED" ? FieldColor.Red : text == "BLACK" ? FieldColor.Black : FieldColor.Cloth));
         return fields;
     }
 }

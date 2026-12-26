@@ -8,16 +8,19 @@ namespace TabletopCasino.Core;
 // The models, all made here. The wheel's parts have their middle at 0, 0, 0 and stand on the table's top.
 public static class TableShapes
 {
-    private const float LegHeight = TopY - 0.15f, Corner = 0.10f;
+    private const float LegHeight = TopY - 0.15f;
+    public const float Corner = 0.10f; // of the cloth
 
-    private static readonly Vector4 Cloth = Rgb(0x0f5238), Wood = Rgb(0x4a2618), Inlay = Rgb(0x28130c), Leather = Rgb(0x211c1d), Gold = Rgb(0xe0ab45), Ivory = Rgb(0xf4efe2);
+    private static readonly Vector4 Cloth = Rgb(0x0c5a3b), Wood = Rgb(0x5a2a17), Inlay = Rgb(0x28130c), Leather = Rgb(0x211c1d), Gold = Rgb(0xe0ab45), Ivory = Rgb(0xf4efe2);
     private static readonly Vector4 Red = Rgb(0xa3161b), Black = Rgb(0x141417), Green = Rgb(0x0f7a45);
     private static readonly Vector4[] ChipColors = [Rgb(0x8e1b22), Rgb(0x1d2f6f), Rgb(0x14603c), Rgb(0x1a1a1d), Rgb(0x55256b), Rgb(0xb5651d)];
 
     // Where the legs stand. The numbers in a Vector4 about legs are in this order.
-    public static readonly Vector3[] Legs = [new(-1.18f, 0, -0.43f), new(1.18f, 0, -0.43f), new(-1.18f, 0, 0.43f), new(1.18f, 0, 0.43f)];
+    public static readonly Vector3[] Legs = [new(-1.16f, 0, -0.41f), new(1.16f, 0, -0.41f), new(-1.16f, 0, 0.41f), new(1.16f, 0, 0.41f)];
 
     public static Vector4 Rgb(int rgb) => new((rgb >> 16) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f, 1);
+
+    private static Vector4 Dim(Vector4 color, float light) => new(color.X * light, color.Y * light, color.Z * light, color.W);
 
     // A leg that reaches further down than usual, with its top still at the table
     public static Matrix4x4 LongLeg(float extra) => Matrix4x4.CreateScale(1, (LegHeight + extra) / LegHeight, 1) * Matrix4x4.CreateTranslation(0, -extra, 0);
@@ -163,9 +166,9 @@ public static class TableShapes
                 var part = print with { X = float.Lerp(print.X, print.Z, i / (float)steps), Z = float.Lerp(print.X, print.Z, (i + 1) / (float)steps) };
                 mesh.Quad(At(a, ringOuter, RingHeight), At(b, ringOuter, RingHeight), At(b, ringInner, PocketTop), At(a, ringInner, PocketTop),
                     outwards * ringNormal.X + Vector3.UnitY * ringNormal.Y, color, Surface.Label, part);
-                mesh.Quad(At(a, ringInner, PocketTop), At(b, ringInner, PocketTop), At(b, ringInner, PocketFloor), At(a, ringInner, PocketFloor), -outwards, color, Surface.Label);
-                mesh.Quad(At(a, ringInner, PocketFloor), At(b, ringInner, PocketFloor), At(b, PocketEnd, PocketFloor), At(a, PocketEnd, PocketFloor), Vector3.UnitY, color, Surface.Label);
-                mesh.Quad(At(a, PocketEnd, PocketFloor), At(b, PocketEnd, PocketFloor), At(b, PocketEnd, PocketTop + 0.004f), At(a, PocketEnd, PocketTop + 0.004f), outwards, color, Surface.Label);
+                mesh.Quad(At(a, ringInner, PocketTop), At(b, ringInner, PocketTop), At(b, ringInner, PocketFloor), At(a, ringInner, PocketFloor), -outwards, Dim(color, 0.6f), Surface.Label);
+                mesh.Quad(At(a, ringInner, PocketFloor), At(b, ringInner, PocketFloor), At(b, PocketEnd, PocketFloor), At(a, PocketEnd, PocketFloor), Vector3.UnitY, Dim(color, 0.75f), Surface.Label);
+                mesh.Quad(At(a, PocketEnd, PocketFloor), At(b, PocketEnd, PocketFloor), At(b, PocketEnd, PocketTop + 0.004f), At(a, PocketEnd, PocketTop + 0.004f), outwards, Dim(color, 0.6f), Surface.Label);
             }
             // The walls between pockets, and a fine line between numbers
             mesh.Box(new(PocketEnd, PocketFloor, -0.0011f), new(PocketEdge, PocketTop, 0.0011f), Gold, Surface.Metal, start);

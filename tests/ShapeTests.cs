@@ -34,6 +34,18 @@ public class ShapeTests
         Assert.True(TableShapes.Rotor().Vertices.Min(v => v.Position.Y) > 0);
     }
 
+    // Also at the round corners
+    [Fact]
+    public void Legs_stay_under_the_table()
+    {
+        var wide = TableShapes.Leg().Vertices.Max(v => new Vector2(v.Position.X, v.Position.Z).Length());
+        foreach (var leg in TableShapes.Legs)
+        {
+            var past = Vector2.Max(new Vector2(MathF.Abs(leg.X), MathF.Abs(leg.Z)) - new Vector2(RouletteLayout.HalfLength, RouletteLayout.HalfWidth) + new Vector2(RouletteLayout.Rim + TableShapes.Corner), Vector2.Zero);
+            Assert.True(past.Length() + wide < TableShapes.Corner + 0.016f);
+        }
+    }
+
     [Fact]
     public void A_long_leg_keeps_its_top()
     {

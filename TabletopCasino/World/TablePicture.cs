@@ -11,9 +11,9 @@ namespace TabletopCasino.World;
 public static class TablePicture
 {
     private const int DefaultCharset = 1, SystemFont = 13; // from wingdi.h
-    private const int Line = 5;
+    private const float Line = 5;
 
-    private static readonly Vector3 Ivory = new(244, 236, 214), Gold = new(226, 180, 92), Red = new(158, 20, 26), Black = new(18, 18, 21);
+    private static readonly Vector3 Ivory = new(246, 240, 222), Gold = new(232, 196, 120), Red = new(170, 18, 26), Black = new(16, 16, 19);
 
     public static byte[] Make()
     {
@@ -21,27 +21,59 @@ public static class TablePicture
         foreach (var field in RouletteLayout.Fields)
         {
             var (left, top, right, bottom) = PrintPlan.Pixels(field.Area);
-            // Neighbours share a line
-            Fill(pixels, left - Line / 2, top - Line / 2, right + Line / 2 + 1, bottom + Line / 2 + 1, Gold, true);
-            if (field.Color != FieldColor.Cloth)
-                Fill(pixels, left + Line / 2 + 1, top + Line / 2 + 1, right - Line / 2, bottom - Line / 2, field.Color == FieldColor.Red ? Red : Black, false);
-            var letters = char.IsDigit(field.Text[^1]) && field.Text.Length <= 2 ? 100 : 72;
-            Text(pixels, field.Text, (left + right) / 2, (top + bottom) / 2, right - left - 24, letters, field.Color == FieldColor.Cloth && field.Text != "0" ? Gold : Ivory);
+            var (x, y) = ((left + right) / 2, (top + bottom) / 2);
+            var half = new Vector2(right - left, bottom - top) / 2;
+            var zero = field.Text == "0";
+            // The line around it, shared with its neighbours. Zero is round on the side of the wheel.
+            Paint(pixels, x, y, half, p => MathF.Abs(Box(p, half, zero && p.X < 0 ? 68 : 0)) - Line / 2, Gold);
+            var color = field.Color == FieldColor.Red ? Red : Black;
+            if (field.Text is "RED" or "BLACK")
+            {
+                var size = half - new Vector2(20, 14);
+                Paint(pixels, x, y, half, p => Diamond(p, size) - 4, Ivory);
+                Paint(pixels, x, y, half, p => Diamond(p, size), color);
+            }
+            else if (field.Color != FieldColor.Cloth)
+            {
+                var size = half - new Vector2(13, 17);
+                Paint(pixels, x, y, half, p => Oval(p, size), color);
+                Text(pixels, field.Text, x, y, (int)(size.X * 1.5f), 96, Ivory, false);
+            }
+            else if (field.Text == "2 to 1")
+                Text(pixels, field.Text, x, y, bottom - top - 30, 74, Ivory, true);
+            else
+                Text(pixels, field.Text, x, y, right - left - 30, zero ? 110 : 80, Ivory, false);
         }
         for (var number = 0; number < 37; number++)
         {
             var (left, top) = PrintPlan.NumberPixels(number);
-            Text(pixels, $"{number}", left + PrintPlan.NumberWide / 2, top + PrintPlan.NumberHigh / 2, PrintPlan.NumberWide - 10, 60, Ivory);
+            Text(pixels, $"{number}", left + PrintPlan.NumberWide / 2, top + PrintPlan.NumberHigh / 2, PrintPlan.NumberWide - 10, 62, Ivory, false);
         }
         return pixels;
     }
 
-    private static void Fill(byte[] pixels, int left, int top, int right, int bottom, Vector3 color, bool onlyEdge)
+    // Shapes as the distance in pixels from their edge, less than 0 inside. p is measured from their middle.
+    private static float Box(Vector2 p, Vector2 half, float round)
     {
-        for (var y = top; y < bottom; y++)
-            for (var x = left; x < right; x++)
-                if (!onlyEdge || x < left + Line || x >= right - Line || y < top + Line || y >= bottom - Line)
-                    Blend(pixels, x, y, color, 1);
+        var apart = Vector2.Abs(p) - half + new Vector2(round);
+        return Vector2.Max(apart, Vector2.Zero).Length() + MathF.Min(MathF.Max(apart.X, apart.Y), 0) - round;
+    }
+
+    private static float Diamond(Vector2 p, Vector2 half) => (MathF.Abs(p.X) * half.Y + MathF.Abs(p.Y) * half.X - half.X * half.Y) / half.Length();
+
+    private static float Oval(Vector2 p, Vector2 half)
+    {
+        var (near, steep) = ((p / half).Length(), (p / (half * half)).Length());
+        return steep < 1e-6f ? -half.Y : near * (near - 1) / steep;
+    }
+
+    private static void Paint(byte[] pixels, int x, int y, Vector2 half, Func<Vector2, float> distance, Vector3 color)
+    {
+        var (wide, high) = ((int)half.X + 8, (int)half.Y + 8);
+        for (var row = -high; row <= high; row++)
+            for (var column = -wide; column <= wide; column++)
+                if (Math.Clamp(0.5f - distance(new Vector2(column, row)), 0, 1) is > 0 and var covered)
+                    Blend(pixels, x + column, y + row, color, covered);
     }
 
     private static void Blend(byte[] pixels, int x, int y, Vector3 color, float opacity)
@@ -54,8 +86,8 @@ public static class TablePicture
         pixels[i + 3] = (byte)(255 * opacity + pixels[i + 3] * under);
     }
 
-    // One line around the given middle, made smaller if it is too long
-    private static unsafe void Text(byte[] pixels, string text, int x, int y, int maxWidth, int letters, Vector3 color)
+    // One line around the given middle, made smaller if it is too long. turned: reads from the players' side to the dealer's.
+    private static unsafe void Text(byte[] pixels, string text, int x, int y, int maxWidth, int letters, Vector3 color, bool turned)
     {
         var context = CreateCompatibleDC(HDC.NULL);
         HFONT font = default;
@@ -95,7 +127,10 @@ public static class TablePicture
                 for (var row = 0; row < size.cy; row++)
                     for (var column = 0; column < size.cx; column++)
                         if (ink[(row * size.cx + column) * 4] is > 0 and var strength)
-                            Blend(pixels, x - size.cx / 2 + column, y - size.cy / 2 + row, color, strength / 255f);
+                        {
+                            var (across, down) = (column - size.cx / 2, row - size.cy / 2);
+                            Blend(pixels, turned ? x + down : x + across, turned ? y - across : y + down, color, strength / 255f);
+                        }
             }
         }
         finally

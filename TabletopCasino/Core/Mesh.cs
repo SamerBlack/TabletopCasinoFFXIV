@@ -8,6 +8,7 @@ namespace TabletopCasino.Core;
 
 // What something is made of. TableRenderer's shader knows these numbers. Plain is for shadows.
 // The grain of Wood stands upright, that of Plank runs along X and that of Beam along Z. Cloth and Label can be printed on.
+// On Leather, Print says how far along the edge and how far across it something is, as parts of the whole.
 public enum Surface { Plain, Wood, Metal, Plank, Beam, Cloth, Label, Leather }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -55,6 +56,7 @@ public sealed class Mesh
     public void Around(float halfX, float halfZ, float corner, ReadOnlySpan<Vector2> outline, Vector4 color, Surface surface)
     {
         var (path, normals) = (RoundedCorners(halfX, halfZ, corner), Normals(outline));
+        var (around, across) = (Lengths([.. path.Select(p => p.At), path[0].At]), Lengths(outline));
         for (var part = 0; part < normals.Length; part++)
         {
             var (low, high) = (Blend(normals, part, part - 1), Blend(normals, part, part + 1));
@@ -65,9 +67,9 @@ public sealed class Mesh
                 // Wood is cut along each side
                 var along = b.At - a.At;
                 var made = surface == Surface.Plank && MathF.Abs(along.Y) > MathF.Abs(along.X) ? Surface.Beam : surface;
-                foreach (var (at, way) in (ReadOnlySpan<(Vector2, Vector2)>)[a, b])
-                    foreach (var (point, normal) in (ReadOnlySpan<(Vector2, Vector2)>)[(outline[part], low), (outline[part + 1], high)])
-                        Vertices.Add(new Vertex(new(at.X + way.X * point.X, point.Y, at.Y + way.Y * point.X), new(way.X * normal.X, normal.Y, way.Y * normal.X), color, made));
+                foreach (var (at, way, u) in (ReadOnlySpan<(Vector2, Vector2, float)>)[(a.At, a.Way, around[i]), (b.At, b.Way, around[i + 1])])
+                    foreach (var (point, normal, v) in (ReadOnlySpan<(Vector2, Vector2, float)>)[(outline[part], low, across[part]), (outline[part + 1], high, across[part + 1])])
+                        Vertices.Add(new Vertex(new(at.X + way.X * point.X, point.Y, at.Y + way.Y * point.X), new(way.X * normal.X, normal.Y, way.Y * normal.X), color, made, new Vector2(u / around[^1], v / across[^1])));
                 Indices.AddRange([first, first + 1, first + 3, first, first + 3, first + 2]);
             }
         }
@@ -97,6 +99,15 @@ public sealed class Mesh
                 path.Add((new Vector2(x * (halfX - corner) + cos * corner, z * (halfZ - corner) + sin * corner), new Vector2(cos, sin)));
             }
         return path;
+    }
+
+    // How far along a line each of its points is
+    private static float[] Lengths(ReadOnlySpan<Vector2> line)
+    {
+        var lengths = new float[line.Length];
+        for (var i = 1; i < line.Length; i++)
+            lengths[i] = lengths[i - 1] + Vector2.Distance(line[i - 1], line[i]);
+        return lengths;
     }
 
     private static Vector2[] Normals(ReadOnlySpan<Vector2> outline)

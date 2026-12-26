@@ -49,6 +49,15 @@ public sealed unsafe class TableRenderer : IDisposable
 
     private readonly record struct Part(uint Count, uint FirstIndex, int FirstVertex);
 
+    // The sizes that the shader needs to know: the cloth, and the padded edge along and across
+    private static readonly string Sizes = FormattableString.Invariant($"""
+        #define CLOTH float2({RouletteLayout.HalfLength - RouletteLayout.Rim}, {RouletteLayout.HalfWidth - RouletteLayout.Rim})
+        #define CORNER {TableShapes.Corner}
+        #define WHEEL_X ({RouletteLayout.WheelX})
+        #define EDGE float2(6.8, 0.17)
+
+        """);
+
     private const string Shaders = """
         cbuffer Constants : register(b0)
         {
@@ -145,6 +154,68 @@ public sealed unsafe class TableRenderer : IDisposable
             return 1.17 - 0.2 * Calm(ring, 0.3, fwidth(rings)) - 0.13 * fiber - 0.17 * streak + 0.24 * (tone - 0.5);
         }
 
+        // Tilts the surface along a height, in yalms, so that fine details catch the light
+        float3 Bumped(float3 n, float3 at, float height)
+        {
+            float3 x = ddx_fine(at), y = ddy_fine(at), right = cross(y, n), up = cross(n, x);
+            float size = dot(x, right);
+            float3 slope = sign(size) * (ddx_fine(height) * right + ddy_fine(height) * up);
+            return normalize(abs(size) * n - slope + n * 1e-12);
+        }
+
+        float2 Random2(float2 p) { return float2(Random(float3(p, 0.7)), Random(float3(p, 5.3))); }
+
+        // Leather is covered in small pads. x: how close the gap to the next one is (0 = in the gap), y: which pad
+        float2 Pads(float2 p)
+        {
+            float2 cell = floor(p), inside = p - cell;
+            float first = 9, second = 9, which = 0;
+            for (int i = 0; i < 9; i++)
+            {
+                float2 next = float2(i % 3 - 1, i / 3 - 1);
+                float away = length(next + 0.15 + 0.7 * Random2(cell + next) - inside);
+                if (away < first) { second = first; first = away; which = Random(float3(cell + next, 2.1)); }
+                else second = min(second, away);
+            }
+            return float2(second - first, which);
+        }
+
+        // A faint pattern in the weave: the four suits by turns. 1 inside a sign
+        float Suits(float2 p, float fine)
+        {
+            float2 cell = floor(p);
+            float2 q = frac(p) - 0.5;
+            int suit = (int)fmod(abs(cell.x + 2 * cell.y) + 0.5, 4);
+            q.y = -q.y; // up is away from the players
+            float side = abs(q.x), far;
+            float stem = max(side - 0.02 - 0.12 * saturate(-q.y - 0.1), max(q.y, -q.y - 0.24));
+            if (suit == 0) far = (side * 1.3 + abs(q.y) - 0.25) * 0.6; // diamond
+            else if (suit == 1) // heart
+                far = min(length(float2(side - 0.095, q.y - 0.07)) - 0.107, max((side * 1.05 - q.y - 0.21) * 0.69, q.y - 0.06));
+            else if (suit == 2) // club
+                far = min(min(length(q - float2(0, 0.13)) - 0.09, length(float2(side - 0.115, q.y + 0.03)) - 0.09), stem);
+            else // spade: a heart upside down, on a stem
+                far = min(min(length(float2(side - 0.09, q.y + 0.05)) - 0.1, max((side * 1.05 + q.y - 0.22) * 0.69, -0.04 - q.y)), stem);
+            return saturate(0.5 - far / max(fine, 0.02));
+        }
+
+        // What a polished surface mirrors: long lamps above the table
+        float3 Lamps(float3 way)
+        {
+            float2 above = way.xz / max(way.y, 0.05);
+            float2 lamp = smoothstep(0.36, 0.08, abs(float2(above.x - 0.35, abs(above.y + 0.2) - 0.55) * float2(0.32, 1.3)));
+            return float3(1.0, 0.9, 0.72) * lamp.x * lamp.y * smoothstep(0.15, 0.4, way.y) * 1.5;
+        }
+
+        // How dark the cloth gets towards the padded edge and the wheel
+        float Nearby(float2 at)
+        {
+            float2 q = abs(at) - CLOTH + CORNER;
+            float edge = CORNER - length(max(q, 0)) - min(max(q.x, q.y), 0);
+            float wheel = length(at - float2(WHEEL_X, 0)) - 0.4;
+            return lerp(0.5, 1, 1 - exp(-max(edge, 0) / 0.035)) * lerp(0.55, 1, 1 - exp(-max(wheel, 0) / 0.05));
+        }
+
         // The light where the table stands, from the color of the ground around it. 1 is a normal day.
         float3 LightHere(out float3 ground)
         {
@@ -170,31 +241,65 @@ public sealed unsafe class TableRenderer : IDisposable
             if (made == 5 || made == 6) color = color * (1 - ink.a) + Linear(ink.rgb / max(ink.a, 0.001)) * ink.a;
             color = lerp(dot(color, float3(0.21, 0.72, 0.07)), color, 0.84); // the game's own colors are softer
             float gloss = 0.35, shine = 40, dark = 1;
-            float metal = made == 2;
-            if (made == 1 || made == 3 || made == 4) { gloss = 0.7; shine = 90; } // lacquered
-            if (made == 1) color *= Wood(spot);
-            else if (made == 3) color *= Wood(spot.yxz + float3(0.2, 0, sign(spot.z) * 0.7));
-            else if (made == 4) color *= Wood(spot.xzy + float3(sign(spot.x) * 0.7, 0, 0.3));
+            float metal = made == 2, height = 0, mirror = 0;
+            float pixel = length(fwidth(spot));
+            if (made == 1 || made == 3 || made == 4)
+            {
+                float3 along = made == 1 ? spot : made == 3 ? spot.yxz + float3(0.2, 0, sign(spot.z) * 0.7) : spot.xzy + float3(sign(spot.x) * 0.7, 0, 0.3);
+                color *= Wood(along);
+                // Mahogany: bands that shimmer, and short dark pores
+                float band = Noise(along * float3(34, 3, 34) + 3);
+                color *= 0.8 + 0.5 * Calm(band * band, 0.33, pixel * 34);
+                float3 pore = along * float3(900, 45, 900);
+                color *= 1 - 0.45 * Calm(smoothstep(0.62, 0.8, Noise(pore)), 0.12, pixel * 900);
+                gloss = 0.8; shine = 160; mirror = 0.10; // under a thick coat of lacquer, so nothing can be felt
+            }
             else if (made == 2)
             {
                 float3 fine = spot * 300;
                 color *= 0.75 + 0.5 * Calm(Clouds(fine), 0.5, length(fwidth(fine)));
-                gloss = 1; shine = 28;
+                gloss = 1; shine = 48; mirror = 0.8;
+                height = 0.00006 * Calm(Noise(spot * float3(700, 700, 700)), 0.5, pixel * 700);
             }
             else if (made == 5) // felt: short threads, a little worn, and no shine
             {
-                float3 thread = spot * 900;
-                color *= 0.86 + 0.2 * Calm(Noise(thread), 0.5, length(fwidth(thread))) + 0.12 * (Clouds(spot * 7) - 0.5);
-                gloss = 0.03; shine = 4;
+                // Threads that go over and under each other
+                const float threads = 620;
+                float2 weave = spot.xz * threads;
+                float over = fmod(abs(floor(weave.x) + floor(weave.y)), 2);
+                float2 bend = abs(sin(weave * 3.14159));
+                float thread = over > 0.5 ? bend.y * (0.6 + 0.4 * bend.x) : bend.x * (0.6 + 0.4 * bend.y);
+                float size = pixel * threads;
+                float uneven = Calm(Noise(float3(weave.x * 0.9, over * 9, weave.y * 0.08)), 0.5, size) + Calm(Noise(float3(weave.x * 0.08, 3 + over * 9, weave.y * 0.9)), 0.5, size);
+                color *= (0.62 + 0.6 * Calm(thread, 0.6, size)) * (0.9 + 0.1 * uneven);
+                color *= 0.93 + 0.14 * Clouds(spot * 5); // a little worn
+                height = 0.0004 * Calm(thread, 0.6, size);
+                float suit = Suits(spot.xz / 0.075, fwidth(spot.x / 0.075) + fwidth(spot.z / 0.075));
+                color *= 1 + 0.16 * suit * (1 - ink.a);
+                dark *= Nearby(spot.xz);
+                gloss = 0.05; shine = 6;
             }
             else if (made == 7) // leather: small creases
             {
-                float3 crease = spot * 260;
-                float grain = Calm(Clouds(crease), 0.5, length(fwidth(crease)));
-                color *= 0.7 + 0.6 * grain;
-                gloss = 0.3 + 0.25 * grain; shine = 22;
+                float2 at = p.print * EDGE;
+                float2 pads = Pads(at * 330 + 0.5 * Noise(float3(at * 90, 1)));
+                float size = length(fwidth(at)) * 330;
+                float pad = Calm(smoothstep(0, 0.35, pads.x), 0.75, size);
+                color *= 0.62 * (0.55 + 0.5 * pad) * (0.9 + 0.2 * Calm(pads.y, 0.5, size));
+                height = 0.00016 * pad + 0.0010 * Clouds(float3(at * float2(14, 30), 2));
+                // The seam: a groove with light thread
+                float seam = abs(p.print.y - 0.80) * EDGE.y, fine = max(length(fwidth(at)), 0.0002);
+                float groove = smoothstep(0.0045, 0.001, seam);
+                height -= 0.0022 * groove;
+                dark *= 1 - 0.4 * groove;
+                float along = abs(frac(at.x / 0.013) - 0.5) * 0.013;
+                float stitch = saturate(0.5 - max(seam - 0.0013, along - 0.0046) / fine) * saturate(1.6 - fine / 0.004);
+                color = lerp(color, float3(0.62, 0.42, 0.17), stitch);
+                height += 0.0016 * stitch * sqrt(saturate(1 - pow(seam / 0.0016, 2)));
+                gloss = lerp(0.2 + 0.25 * pad, 0.1, stitch); shine = 18; mirror = 0.03 * (1 - stitch);
             }
-            else { gloss = 0.6; shine = 90; }
+            else { gloss = 0.45; shine = 110; mirror = 0.05; }
+            if (height != 0) n = Bumped(n, spot, height);
 
             float3 ground, here = LightHere(ground);
             float3 eye = normalize(camera - p.seen), towards = normalize(float3(0.45, 0.8, -0.4));
@@ -205,8 +310,11 @@ public sealed unsafe class TableRenderer : IDisposable
             float edgeOn = pow(1 - saturate(dot(n, eye)), 4);
             float spark = pow(saturate(dot(n, normalize(towards + eye))), shine);
             float3 mirrored = lerp(below, sky, saturate(reflect(-eye, n).y * 0.8 + 0.4));
-            float3 shiny = gloss * (spark * 0.55 + mirrored * (0.03 + 0.3 * edgeOn));
-            shiny = lerp(shiny, color * (spark * 2.2 + mirrored * 1.1), metal);
+            float3 lamps = Lamps(reflect(-eye, n));
+            float3 shiny = gloss * (spark * 0.35 + mirrored * (0.012 + 0.22 * edgeOn)) + lamps * mirror * (1 + 3 * edgeOn);
+            // Gold: deep where the room is dark, nearly white where a lamp is
+            float3 gold = color * (spark * 1.2 + lerp(below * 0.6, sky, smoothstep(-0.3, 0.9, reflect(-eye, n).y)) * 1.15) + lerp(color, 1, 0.35) * lamps * 0.8;
+            shiny = lerp(shiny, gold / (1 + 0.3 * dot(gold, 0.333)), metal);
             color = (color * light * (1 - 0.55 * metal) * 0.86 + shiny) * dark * here;
             return float4(pow(saturate(color), 1 / 2.2) * p.color.a, p.color.a);
         }
@@ -615,7 +723,7 @@ public sealed unsafe class TableRenderer : IDisposable
         (width, height) = (newWidth, newHeight);
     }
 
-    private ID3DBlob* Compile(string entry, string target) => Own(Compile(Shaders, entry, target));
+    private ID3DBlob* Compile(string entry, string target) => Own(Compile(Sizes + Shaders, entry, target));
 
     private static ID3DBlob* Compile(string shaders, string entry, string target)
     {

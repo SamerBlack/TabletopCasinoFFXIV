@@ -53,6 +53,8 @@ public sealed unsafe class RendererTests : IDisposable
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.45f, 1.5f, 0.6f), Spot(0.45f, 0.53f, 0)) }), "cloth.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(2.5f, 1.7f, 5), Spot(0, 0.4f, 0)) }), "far.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.9f, 1.1f, -1.3f), Spot(0.3f, 0.45f, -0.2f)) }), "dealer.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(1.15f, 0.85f, 0.75f), Spot(1.05f, 0.53f, 0.42f)) }), "edge.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.1f, 0.85f, 0.3f), Spot(0.1f, 0.53f, 0.05f)) }), "print.bmp");
     }
 
     // The colour under the ball's pocket is the colour of the number, so picture, wheel and result agree

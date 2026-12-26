@@ -18,7 +18,7 @@ dotnet build tests
 dotnet test tests --no-build --filter "FullyQualifiedName!~RendererTests"
 dotnet test tests --no-build --filter "FullyQualifiedName~RendererTests"
 ```
-The last two can run at the same time. The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
+The last two can run at the same time. The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
 
 Windows and anything that reads the game can only be tested in game, by the user.
 
@@ -35,6 +35,7 @@ Windows and anything that reads the game can only be tested in game, by the user
 - The dealer stands at -Z looking towards +Z. The players stand at +Z, with the wheel at their left (-X).
 - Angles on the wheel grow clockwise from above. The game's own turning (`CreateRotationY`) goes the other way, so the wheel is drawn with minus its angle.
 - The game's depth runs backwards: 1 is close, 0 is far.
+- Felt, leather, wood and gold are worked out in `TableRenderer`'s shader, from numbers in `Surface` (`Mesh.cs`). Only the print (lines, numbers, ovals) is a picture. Details smaller than a pixel must fade out (`Calm`), or they flicker.
 - With upscaling the game keeps no record of its menus, so then the table covers them.
 - Free graphics objects between frames only (see `Plugin.Dispose`).
 
