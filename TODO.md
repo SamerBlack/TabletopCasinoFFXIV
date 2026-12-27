@@ -18,7 +18,9 @@
 - [ ] Its chips are 25K, 50K, 100K and 1M. With play chips everyone starts with 100,000,000
 - [ ] Practice guests also open a high roller table when that is chosen
 - [ ] Choosing a chip, putting it on cloth, putting it on another chip and taking it back all sound different
-- [ ] **Spin**: a bell for last bets, the ball rolls and slows, ticks past the gold pieces, and the hops are heard exactly when they are seen
+- [ ] Repeat each chip action over several rounds. The same recording should never play twice in a row for that action, even with other actions between.
+- [ ] Listen for the last-bets bell. The roll should start on release, loop without a gap or click eight seconds later and stop as the ball leaves the rim.
+- [ ] Listen for the ticks at the gold pieces, five bounces and one final pocket sound. Walk up mid-spin and check that the sound follows the ball.
 - [ ] The spin takes 13 seconds. The ball slows down to a crawl before it drops, and hops five times. Exciting, or too long?
 - [ ] After the spin: the rake for losing chips, a payout when someone wins, and a short tune when I win
 - [ ] Someone asks for a seat: two knocks

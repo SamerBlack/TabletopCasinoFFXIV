@@ -23,6 +23,7 @@ public static class WheelSpin
     private const float Slowing = 0.1f, Rolling = 0.4f, Caught = 1.2f;
     private const float OnTrack = TrackEdge - BallSize, InPocket = 0.19f;
     public const double LeavesTrack = 3.6, Bounces = 2; // seconds left
+    public const double Drop = Land - LeavesTrack; // elapsed time when the ball leaves the wooden rim
     public const int Hops = 5;
 
     // Clockwise, as on every wheel with one zero

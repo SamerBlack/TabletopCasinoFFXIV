@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace TabletopCasino.Core;
 
-// The recordings in the Sounds folder, by name. art/sounds.md says which there can be. Without one, SoundMaker makes the sound itself.
+// The recordings in the Sounds folder. A missing sound still has the original fallback.
 public sealed class SoundFiles
 {
     public const string Roll = "ball-roll", Tick = "ball-tick", Bounce = "ball-bounce", Rest = "ball-rest";
@@ -16,42 +16,79 @@ public sealed class SoundFiles
         [CasinoSound.Payout] = "payout", [CasinoSound.Win] = "win", [CasinoSound.Bell] = "bell", [CasinoSound.Knock] = "knock",
     };
 
-    private readonly Dictionary<string, float[][]> sounds = [];
+    // Remember the actual recording, separately for each sound. Spins can be prepared on different threads.
+    private sealed class Variations(float[][] takes)
+    {
+        private int last = -1;
+
+        public float[] Next(Random random)
+        {
+            if (takes.Length == 1)
+                return takes[0];
+            lock (takes)
+            {
+                var pick = random.Next(last < 0 ? takes.Length : takes.Length - 1);
+                if (last >= 0 && pick >= last)
+                    pick++;
+                last = pick;
+                return takes[pick];
+            }
+        }
+    }
+
+    private readonly Dictionary<string, Variations> sounds = [];
+
+    private SoundFiles() { }
 
     public List<string> Broken { get; } = [];
 
     public static SoundFiles Read(string folder)
     {
         var files = new SoundFiles();
-        if (!Directory.Exists(folder))
-            return files;
         var read = new List<(string Name, float[] Samples)>();
-        foreach (var path in Directory.GetFiles(folder).Where(p => Path.GetExtension(p).ToLowerInvariant() is ".wav" or ".mp3" or ".flac" or ".m4a").Order())
+        var volumes = Names.ToDictionary(pair => pair.Value, pair => SoundMaker.LoudnessOf(pair.Key));
+        var paths = Directory.Exists(folder) ? Directory.GetFiles(folder) : [];
+        foreach (var path in paths.Where(p => Path.GetExtension(p).ToLowerInvariant() is ".wav" or ".mp3" or ".flac" or ".m4a").Order())
             try
             {
                 // "chip-up-2" is another "chip-up"
-                read.Add((Path.GetFileNameWithoutExtension(path).TrimEnd("0123456789".ToCharArray()).TrimEnd('-'), Tidy(AudioFile.Read(path))));
+                var name = Path.GetFileNameWithoutExtension(path).TrimEnd("0123456789".ToCharArray()).TrimEnd('-');
+                read.Add((name, Tidy(AudioFile.Read(path), name == Roll, volumes.GetValueOrDefault(name, 1f))));
             }
             catch (Exception)
             {
                 files.Broken.Add(Path.GetFileName(path));
             }
-        foreach (var same in read.GroupBy(r => r.Name))
-            files.sounds[same.Key] = same.Select(r => r.Samples).ToArray();
+        var groups = read.ToLookup(r => r.Name, r => r.Samples);
+        foreach (var (sound, name) in Names)
+        {
+            var takes = groups[name].ToArray();
+            if (takes.Length == 0)
+                takes = Enumerable.Range(0, SoundMaker.Takes).Select(i => SoundMaker.Make(sound, i)).ToArray();
+            files.sounds[name] = new Variations(takes);
+        }
+        foreach (var name in new[] { Roll, Tick, Bounce, Rest })
+            if (groups.Contains(name))
+                files.sounds[name] = new Variations(groups[name].ToArray());
         return files;
     }
 
-    public float[]? Any(string name, Random random) => sounds.TryGetValue(name, out var all) ? all[random.Next(all.Length)] : null;
+    public float[] Next(CasinoSound sound) => sounds[Names[sound]].Next(Random.Shared);
 
-    public float[]? Take(CasinoSound sound, int take) => sounds.TryGetValue(Names[sound], out var all) ? all[take % all.Length] : null;
+    public float[]? Any(string name, Random random) => sounds.GetValueOrDefault(name)?.Next(random);
 
-    // Starts at the first sound, so it is heard at the right moment, and its loudest moment is 1
-    private static float[] Tidy(float[] samples)
+    // Preserve the loop boundary and the very quiet brush before a chip pickup.
+    private static float[] Tidy(float[] samples, bool loop, float peak)
     {
         var most = samples.Max(MathF.Abs);
         if (most < 0.001f)
             throw new InvalidDataException("silent");
-        var start = Math.Max(0, Array.FindIndex(samples, s => MathF.Abs(s) > most * 0.03f) - 44);
-        return samples[start..].Select(s => s / most).ToArray();
+        var start = loop ? 0 : Math.Max(0, Array.FindIndex(samples, s => MathF.Abs(s) > most * 0.001f) - SoundMaker.Rate / 1000);
+        if (start > SoundMaker.Rate / 50)
+            samples = samples[start..];
+        var gain = peak / most;
+        for (var i = 0; i < samples.Length; i++)
+            samples[i] *= gain;
+        return samples;
     }
 }

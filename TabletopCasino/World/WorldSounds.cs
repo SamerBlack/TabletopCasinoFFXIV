@@ -16,22 +16,18 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
     private const float Own = 0.55f; // at least, for what this player does at their own table
     private const double LookEvery = 0.5; // seconds
 
-    // A ball that rolls at one table. Start tells one spin from the next.
-    private sealed record Rolling(string Table, double Start);
-
     private sealed class Heard
     {
         public required RouletteGame Game;
         public required IReadOnlyList<ChipStack> Chips;
-        public Rolling? Spin;
+        public (double Start, int Result)? Spin;
+        public Task<float[]>? Preparing;
     }
 
     private readonly Mixer mixer = new();
     private Speakers? speakers;
     private readonly Dictionary<string, Heard> tables = [];
     private readonly Task<SoundFiles> files = Task.Run(() => ReadFiles(folder));
-    private Task<float[][][]>? making;
-    private int last;
     private float gameVolume;
     private double looked;
 
@@ -45,14 +41,10 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
         return files;
     }
 
-    private Task<float[][][]> Library => making ??= files.ContinueWith(read =>
-        Enum.GetValues<CasinoSound>().Select(sound => Enumerable.Range(0, SoundMaker.Takes).Select(take => SoundMaker.Make(sound, take, read.Result)).ToArray()).ToArray());
-
     // Call every frame. mine: the table where this player sits
     public void Update(IEnumerable<ShownTable> shown, string? mine, string me)
     {
         LookAtGame();
-        _ = Library; // so that it is ready in time
         var here = new HashSet<string>();
         if (WorldTables.Allowed && Plugin.ObjectTable.LocalPlayer is { } player)
             foreach (var table in shown)
@@ -64,8 +56,8 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
             }
         foreach (var gone in tables.Keys.Where(id => !here.Contains(id)).ToList())
         {
-            tables.Remove(gone);
-            mixer.Stop(key => key is Rolling rolling && rolling.Table == gone);
+            tables.Remove(gone, out var heard);
+            mixer.Stop(key => key == heard);
         }
     }
 
@@ -84,23 +76,34 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
                 Play(cue.Sound, loud, SideOf(At(game, cue.X, cue.Z)), cue.Wait);
         (heard.Game, heard.Chips) = (game, chips);
 
-        if (game.Spin is not { } spin || RouletteTable.Now - spin.Start > WheelSpin.Stop)
+        // Only start a prepared spin while its table and round are still present.
+        if (heard.Spin != game.Spin)
+        {
+            if (heard.Spin != null)
+                mixer.Stop(key => key == heard);
+            heard.Spin = game.Spin;
+            heard.Preparing = game.Spin is { } next && RouletteTable.Now - next.Start < WheelSpin.Stop
+                ? Task.Run(async () => SoundMaker.Spin(next.Result, Random.Shared.Next(), await files))
+                : null;
+        }
+        if (heard.Spin is not { } spin || RouletteTable.Now - spin.Start >= WheelSpin.Stop)
             return;
         var side = SideOf(At(game, RouletteLayout.WheelX, 0));
-        var rolling = new Rolling(game.Id, spin.Start);
-        if (heard.Spin == rolling)
+        if (heard.Preparing is not { } preparing)
         {
-            mixer.Move(rolling, loud, side);
+            mixer.Move(heard, loud, side);
             return;
         }
-        heard.Spin = rolling;
-        // Made for this one spin, in a moment. It then starts as far in as the ball is.
-        Task.Run(() =>
+        if (!preparing.IsCompleted)
+            return;
+        heard.Preparing = null;
+        if (preparing.IsCompletedSuccessfully)
         {
-            var samples = SoundMaker.Spin(spin.Result, (int)(spin.Start * 1000), files.Result);
-            mixer.Play(samples, loud, side, RouletteTable.Now - spin.Start, rolling);
+            mixer.Play(preparing.Result, loud, side, RouletteTable.Now - spin.Start, heard);
             Wake();
-        });
+        }
+        else
+            Plugin.Log.Warning(preparing.Exception, "Could not prepare roulette audio");
     }
 
     // For this player alone, from no place in particular
@@ -108,11 +111,9 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
 
     private void Play(CasinoSound sound, float loud, float side, double wait = 0)
     {
-        if (loud <= 0.001f || !Library.IsCompletedSuccessfully)
+        if (loud <= 0.001f || !files.IsCompletedSuccessfully)
             return;
-        // Never the same take twice in a row
-        last = (last + Random.Shared.Next(1, SoundMaker.Takes)) % SoundMaker.Takes;
-        mixer.Play(Library.Result[(int)sound][last], loud, side, -wait);
+        mixer.Play(files.Result.Next(sound), loud, side, -wait);
         Wake();
     }
 

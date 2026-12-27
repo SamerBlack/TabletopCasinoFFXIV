@@ -1,8 +1,8 @@
-# Sounds to generate
+# Roulette sounds
 
-Made with ChatGPT's sound generation (or Codex, which has the same). In ChatGPT: a paid plan, **Work** with higher reasoning, one request per sound. Save the files in `TabletopCasino/Sounds/` under the names below (`.wav` or `.mp3`), then build. A sound without a file is made in code instead.
+The 26 WAVs in `TabletopCasino/Sounds/` were made with ChatGPT Sound. Build the plugin to copy them into its `Sounds` folder. The original generated sounds serve as fallbacks if a recording is missing or unreadable.
 
-The start and the loudness are evened out by the add-on, so only the sound itself matters. For more variety, make several: `chip-on-chip-1`, `chip-on-chip-2` and so on.
+The plugin picks randomly from each numbered group, excluding its most recent take. It plays the recordings at their original speed. The eight-second `ball-roll.wav` (take 06) loops from the first sample to the last, so any replacement needs a seamless join. It plays from release until the ball leaves the rim, then the deflector ticks, pocket bounces and final landing follow the animation.
 
 Put this before every request:
 
@@ -19,6 +19,6 @@ Put this before every request:
 | `bell` | 2 s | One single tap on a small polished brass desk bell, calm and clear, with a warm ring that fades away. It is a dealer's signal for last bets. One ring only. |
 | `knock` | 0.6 s | Two polite, soft knocks of a knuckle on thick polished wood, evenly spaced. |
 | `ball-roll` | 8 s | The small hard white ball of a roulette wheel rolling steadily and fast around the polished wooden rim: a smooth, continuous, hollow, whirring wood roll with a fine grainy texture and a slight pulse on every turn. Constant speed and constant loudness from the first moment to the last. The ball never slows, never drops, never bounces and never clicks. This one is a steady loop, so it doesn't end in silence. |
-| `ball-tick-1` to `-3` | 0.4 s | A small hard roulette ball glances once off a little metal diamond on the slope of a wooden roulette wheel: one bright, tiny, hard tick with a very short metallic ring. |
+| `ball-tick-1` to `-3` | 0.5 s | A small hard roulette ball glances off a metal diamond on the slope of a wooden roulette wheel. One bright, tiny, hard tick with a very short metallic ring. |
 | `ball-bounce-1` to `-4` | 0.5 s | A small hard roulette ball lands once on the thin metal walls between the pockets of a roulette wheel: a sharp, woody, hollow clack, then three or four tiny, fast rattling ticks as it skips over the walls. One landing only. |
 | `ball-rest` | 0.6 s | A small hard roulette ball drops into its pocket and stops: a short wooden clack, two or three quick, ever smaller rattles between the pocket walls, then still. |

@@ -15,6 +15,18 @@ public static unsafe class AudioFile
     public static float[] Read(string path)
     {
         Check(MFStartup(MF.MF_VERSION, Lite));
+        try
+        {
+            return Decode(path);
+        }
+        finally
+        {
+            MFShutdown();
+        }
+    }
+
+    private static float[] Decode(string path)
+    {
         using ComPtr<IMFSourceReader> reader = default;
         fixed (char* url = path)
             Check(MFCreateSourceReaderFromURL(url, null, reader.GetAddressOf()));
@@ -54,7 +66,7 @@ public static unsafe class AudioFile
         var mono = new float[heard.Length / channels];
         for (var i = 0; i < mono.Length * channels; i++)
             mono[i / channels] += heard[i] / 32768f / channels;
-        return SoundMaker.AtSpeed(mono, rate / (float)SoundMaker.Rate);
+        return SoundMaker.AtSpeed(mono, rate / (double)SoundMaker.Rate);
     }
 
     private static void SetGuid(IMFMediaType* type, Guid key, Guid value) => Check(type->SetGUID(&key, &value));

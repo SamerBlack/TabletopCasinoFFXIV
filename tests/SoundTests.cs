@@ -32,8 +32,6 @@ public class SoundTests
                 Assert.True(samples.Max(MathF.Abs) > 0.4f, $"{sound}");
                 Assert.True(MathF.Abs(samples[^1]) < 0.001f, $"{sound}");
                 Assert.True(Math.Abs(samples.Average()) < 0.01, $"{sound}");
-                if (take == 0)
-                    Save($"{sound}.wav", samples);
             }
     }
 
@@ -43,7 +41,6 @@ public class SoundTests
         var clock = Stopwatch.StartNew();
         var spin = SoundMaker.Spin(17, 1);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"{clock.Elapsed}");
-        Save("spin.wav", spin);
         Assert.All(spin, s => Assert.InRange(s, -0.81f, 0.81f));
         Assert.True(Strength(spin, 0, 0.35) < 0.1f * Strength(spin, 0.6, 1.2)); // still in the hand
         Assert.True(Strength(spin, 0.6, 1.2) > 1.5f * Strength(spin, 7, 7.6)); // it slows down
@@ -70,23 +67,94 @@ public class SoundTests
             var files = SoundFiles.Read(folder.FullName);
             Assert.Equal(["knock.wav"], files.Broken);
 
-            var bell = SoundMaker.Make(CasinoSound.Bell, 0, files);
+            var bell = files.Next(CasinoSound.Bell);
             Assert.InRange(bell.Length, SoundMaker.Rate * 0.49, SoundMaker.Rate * 0.51); // the silence is gone
             Assert.Equal(0.45f, bell.Max(MathF.Abs), 0.01f);
-            Assert.Equal(bell, SoundMaker.Make(CasinoSound.Bell, 3, files));
-            Assert.NotEqual(SoundMaker.Make(CasinoSound.ChipUp, 0, files).Length, SoundMaker.Make(CasinoSound.ChipUp, 1, files).Length);
-            Assert.Equal(SoundMaker.Make(CasinoSound.Knock, 0), SoundMaker.Make(CasinoSound.Knock, 0, files));
+            Assert.Same(bell, files.Next(CasinoSound.Bell));
+            var first = files.Next(CasinoSound.ChipUp);
+            var second = files.Next(CasinoSound.ChipUp);
+            Assert.NotSame(first, second);
+            Assert.Equal(first, second); // two identical files keep their original pitch and duration
+            Assert.Same(first, files.Next(CasinoSound.ChipUp));
+            var knock = files.Next(CasinoSound.Knock);
+            Assert.Contains(Enumerable.Range(0, SoundMaker.Takes), i => SoundMaker.Make(CasinoSound.Knock, i).SequenceEqual(knock));
 
             var spin = SoundMaker.Spin(17, 1, files);
             Assert.NotEqual(SoundMaker.Spin(17, 1), spin);
             Assert.All(spin, s => Assert.InRange(s, -0.81f, 0.81f));
-            Assert.True(Strength(spin, 0.6, 1.2) > 1.5f * Strength(spin, 7, 7.6));
+            Assert.Equal(Strength(spin, 1, 1.3), Strength(spin, 7, 7.3), 5);
         }
         finally
         {
             folder.Delete(true);
         }
         Assert.Empty(SoundFiles.Read(folder.FullName).Broken); // no folder is fine
+    }
+
+    [Fact]
+    public void All_recordings_are_used_without_repeating_a_variation()
+    {
+        var directory = Path.Combine(AppContext.BaseDirectory, "Sounds");
+        var files = SoundFiles.Read(directory);
+        Assert.Empty(files.Broken);
+        var random = new Random(42);
+        var groups = new (string Name, int Count, int Milliseconds)[]
+        {
+            ("chip-on-cloth", 3, 500), ("chip-on-chip", 4, 500), ("chip-up", 3, 500),
+            ("sweep", 2, 1300), ("payout", 2, 1300), ("win", 1, 1500), ("bell", 1, 2000), ("knock", 1, 600),
+            ("ball-roll", 1, 8000), ("ball-tick", 3, 500), ("ball-bounce", 4, 500), ("ball-rest", 1, 600),
+        };
+        var seen = groups.ToDictionary(g => g.Name, _ => new HashSet<float[]>());
+        var last = new Dictionary<string, float[]>();
+        for (var i = 0; i < 64; i++)
+            foreach (var (name, count, ms) in groups)
+            {
+                var take = files.Any(name, random);
+                Assert.NotNull(take);
+                Assert.Equal((int)((long)SoundMaker.Rate * ms / 1000), take.Length);
+                if (count > 1)
+                    Assert.NotSame(last.GetValueOrDefault(name), take);
+                last[name] = take;
+                seen[name].Add(take);
+            }
+        foreach (var (name, count, _) in groups)
+            Assert.Equal(count, seen[name].Count);
+        Assert.Equal(26, seen.Values.SelectMany(v => v).Distinct().Count());
+        foreach (var sound in Enum.GetValues<CasinoSound>())
+        {
+            var recording = files.Next(sound);
+            Assert.Contains(recording, seen.Values.SelectMany(v => v));
+            Save($"{sound}.wav", recording);
+        }
+    }
+
+    [Fact]
+    public void Recorded_roll_wraps_at_full_speed_until_the_drop_then_ticks_bounces_and_rests()
+    {
+        var files = SoundFiles.Read(Path.Combine(AppContext.BaseDirectory, "Sounds"));
+        var roll = files.Any(SoundFiles.Roll, new Random(1))!;
+        var spin = SoundMaker.Spin(17, 1, files);
+        Save("spin.wav", spin);
+        const int rate = SoundMaker.Rate;
+        var start = (int)(WheelSpin.InHand * rate);
+        var join = start + 8 * rate;
+        var drop = (int)(WheelSpin.Drop * rate);
+        Assert.Equal(8 * rate, roll.Length);
+        Assert.Equal(0f, Strength(spin, 0, WheelSpin.InHand));
+        // The repeated section matches the first pass, apart from the start and stop envelopes.
+        var skip = rate / 100;
+        Assert.True(spin.AsSpan(start + skip, drop - join - 2 * skip).SequenceEqual(spin.AsSpan(join + skip, drop - join - 2 * skip)));
+        Assert.True(MathF.Abs(spin[join] - spin[join - 1]) < 0.01f);
+        for (var i = start; i < drop; i += rate / 100)
+            Assert.True(Strength(spin, i / (double)rate, (i + rate / 100) / (double)rate) > 0.005f);
+        Assert.Equal(0f, Strength(spin, WheelSpin.Drop, WheelSpin.Drop + 0.3));
+        Assert.True(Strength(spin, WheelSpin.Drop, WheelSpin.Land - WheelSpin.Bounces) > 0);
+        for (var hop = 0; hop <= WheelSpin.Hops; hop++)
+        {
+            var at = WheelSpin.Land - WheelSpin.Bounces * (WheelSpin.Hops - hop) / WheelSpin.Hops;
+            Assert.True(Strength(spin, at, at + 0.03) > 0.005f);
+        }
+        Assert.Equal(0f, Strength(spin, WheelSpin.Land + 0.6, WheelSpin.Stop));
     }
 
     [Fact]

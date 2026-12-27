@@ -5,12 +5,11 @@ namespace TabletopCasino.Core;
 
 public enum CasinoSound { ChipOnCloth, ChipOnChip, ChipUp, Sweep, Payout, Win, Bell, Knock }
 
-// Makes every sound out of nothing: things that are struck ring in a few tones that die away, things that rub or roll hiss.
-// So there are no recordings, and nobody else's rights. One channel, samples between -1 and 1.
+// Times the recordings to the wheel and provides fallback sounds for missing files.
 public static class SoundMaker
 {
     public const int Rate = 44100;
-    public const int Takes = 6; // of each sound, so that no two chips sound the same
+    public const int Takes = 6; // only for the fallback sounds
 
     // Tones of a struck thing: how high (Hz), how long until it has nearly died away (seconds), how loud
     private static readonly (float Pitch, float Fade, float Gain)[]
@@ -83,30 +82,16 @@ public static class SoundMaker
         }
     }
 
-    private static float LoudnessOf(CasinoSound sound) => sound switch
+    internal static float LoudnessOf(CasinoSound sound) => sound switch
     {
         CasinoSound.Bell or CasinoSound.Win => 0.45f,
         CasinoSound.ChipOnCloth or CasinoSound.ChipUp => 0.6f,
         _ => 0.75f,
     };
 
-    // From a recording if there is one. No two chips sound the same, but a bell always does.
-    public static float[] Make(CasinoSound sound, int take, SoundFiles files)
-    {
-        if (files.Take(sound, take) is not { } recorded)
-            return Make(sound, take);
-        var speed = sound is CasinoSound.Bell or CasinoSound.Win ? 1 : 0.95f + 0.1f * new Random(take).NextSingle();
-        return Loud([.. AtSpeed(recorded, speed)], LoudnessOf(sound));
-    }
-
-    // One whole spin, in time with WheelSpin: thrown in, rolling along the wood, past the gold pieces, over the pockets and to rest
-    public static float[] Spin(int result, int take, SoundFiles? files = null)
+    private static void FallbackRoll(float[] samples, int result, Random random)
     {
         const int step = 64;
-        var random = new Random(take);
-        var roll = files?.Any(SoundFiles.Roll, random);
-        var played = 0.0; // how far into the recorded roll
-        var samples = new float[(int)((WheelSpin.Stop + 0.6) * Rate)];
         var (low, body, bright, wheel) = (new Band(140, 0.9f), new Band(600, 1.1f), new Band(2200, 1.3f), new Band(210, 1.5f));
         const double instant = 0.001;
         for (var i = 0; i < samples.Length; i += step)
@@ -125,19 +110,42 @@ public static class SoundMaker
             {
                 var hiss = random.NextSingle() * 2 - 1;
                 samples[j] += (float)turning * 0.012f * wheel.Next(hiss);
-                if (roll == null)
-                    samples[j] += loud * (0.5f * low.Next(hiss) + 0.42f * body.Next(hiss) + 0.2f * bright.Next(hiss));
-                else // slower means lower
-                    samples[j] += loud * 0.13f * Looped(roll, played += 0.7 + 0.1 * speed);
+                samples[j] += loud * (0.5f * low.Next(hiss) + 0.42f * body.Next(hiss) + 0.2f * bright.Next(hiss));
             }
             // Wood is never perfectly smooth
-            if (roll == null && rolls > 0 && random.NextDouble() < speed * 26 * step / Rate)
+            if (rolls > 0 && random.NextDouble() < speed * 26 * step / Rate)
                 Strike(samples, t, Pocket, loud * (0.015f + 0.035f * random.NextSingle()), random);
         }
         Strike(samples, WheelSpin.InHand, Pocket, 0.35f, random);
+    }
+
+    // The WAV already loops. Only soften the release and drop, never the join between laps.
+    private static void RollOnRim(float[] samples, float[] roll)
+    {
+        var start = (int)(WheelSpin.InHand * Rate);
+        var end = (int)(WheelSpin.Drop * Rate);
+        const int edge = Rate / 200; // 5 ms
+        for (var i = start; i < end; i++)
+        {
+            var gain = Math.Min(edge, Math.Min(i - start, end - 1 - i)) / (float)edge;
+            samples[i] = 0.18f * gain * roll[(i - start) % roll.Length];
+        }
+    }
+
+    // One timeline so a listener joining mid-spin can seek straight to the ball's current position.
+    public static float[] Spin(int result, int take, SoundFiles? files = null)
+    {
+        var random = new Random(take);
+        var roll = files?.Any(SoundFiles.Roll, random);
+        var samples = new float[(int)((WheelSpin.Stop + 0.6) * Rate)];
+        if (roll == null)
+            FallbackRoll(samples, result, random);
+        else
+            RollOnRim(samples, roll);
 
         // Every time it passes a gold piece while it comes down
-        for (var t = WheelSpin.Land - WheelSpin.LeavesTrack; t < WheelSpin.Land - WheelSpin.Bounces; t += instant)
+        const double instant = 0.001;
+        for (var t = WheelSpin.Drop; t < WheelSpin.Land - WheelSpin.Bounces; t += instant)
         {
             var (now, next) = (WheelSpin.At(t, result), WheelSpin.At(t + instant, result));
             static double Piece(double angle) => Math.Floor(angle / (Math.Tau / 8) - 0.5);
@@ -157,7 +165,7 @@ public static class SoundMaker
             var strength = 0.95f - 0.6f * hop / WheelSpin.Hops;
             if (files?.Any(hop == WheelSpin.Hops ? SoundFiles.Rest : SoundFiles.Bounce, random) is { } recorded)
             {
-                Lay(samples, at, AtSpeed(recorded, 0.95f + 0.1f * random.NextSingle()), strength);
+                Lay(samples, at, recorded, strength);
                 continue;
             }
             var apart = 0.03;
@@ -169,17 +177,9 @@ public static class SoundMaker
                 strength *= 0.52f;
             }
         }
-        Room(samples, 0.16f);
+        if (roll == null)
+            Room(samples, 0.16f);
         return Loud(samples, 0.8f);
-    }
-
-    // Where the end of a recording meets its start, the two fade into each other
-    private static float Looped(float[] roll, double at)
-    {
-        var fade = Math.Min(Rate / 4, roll.Length / 4);
-        var length = roll.Length - fade;
-        var i = (int)(at % length);
-        return i >= fade ? roll[i] : roll[i] * MathF.Sqrt(i / (float)fade) + roll[length + i] * MathF.Sqrt(1 - i / (float)fade);
     }
 
     private static void Lay(float[] samples, double seconds, float[] sound, float strength)
@@ -189,15 +189,15 @@ public static class SoundMaker
             samples[start + i] += strength * sound[i];
     }
 
-    // Faster is higher too
-    public static float[] AtSpeed(float[] samples, float speed)
+    // Convert the recording to the mixer rate without losing a sample to rounding.
+    public static float[] AtSpeed(float[] samples, double speed)
     {
         if (speed == 1 || samples.Length == 0)
             return samples;
-        var result = new float[(int)(samples.Length / speed)];
+        var result = new float[(int)Math.Round(samples.Length / speed)];
         for (var i = 0; i < result.Length; i++)
         {
-            var at = i * (double)speed;
+            var at = i * speed;
             var first = Math.Min((int)at, samples.Length - 1);
             result[i] = float.Lerp(samples[first], samples[Math.Min(first + 1, samples.Length - 1)], (float)(at - first));
         }

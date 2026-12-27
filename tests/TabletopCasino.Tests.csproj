@@ -17,6 +17,7 @@
   <!-- Core and the renderer have no game code, so they are compiled straight into the tests -->
   <ItemGroup>
     <Compile Include="..\TabletopCasino\Core\**\*.cs" LinkBase="Core" />
+    <Content Include="..\TabletopCasino\Sounds\*.wav" LinkBase="Sounds" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\TabletopCasino\World\TableRenderer.cs" LinkBase="World" />
     <Compile Include="..\TabletopCasino\World\TablePicture.cs" LinkBase="World" />
     <Reference Include="$(APPDATA)\XIVLauncher\addon\Hooks\dev\TerraFX.Interop.Windows.dll" />
