@@ -5,7 +5,7 @@
 - [ ] Switching the add-on off and on again in `/xlplugins` gives no error
 
 ## Test in game: the premium look
-- [ ] Chips: striped edge with thin gold strips, and on top a card suit between the stripes, a ring of pearls and the value. The 1M chip is all gold
+- [ ] Chips: striped edge with thin gold strips, and on top a card suit between the stripes, a ring of pearls and the value. The 50K chip is all gold, the 1M chip is black with gold letters
 - [ ] The window's chips have the same dark middle with a gold ring, and their values are easy to read
 - [ ] Gold lines on the cloth shine when the camera moves, and don't flicker
 - [ ] Below the numbers it says **ROULETTE** in gold, or **HIGH ROLLER** at the other table
@@ -14,7 +14,7 @@
 - [ ] The game runs as smoothly near the table as before
 
 ## Test in game: chips with values
-- [ ] Six chips to choose from, each with its value on it: 1K red, 5K blue, 25K green, 50K black, 100K purple, 1M gold
+- [ ] Six chips to choose from, each with its value on it: 1K red, 5K blue, 25K green, 50K gold, 100K purple, 1M black with gold letters
 - [ ] Clicking the same spot again and again builds a tower, in the window's amount and on the 3D table. It never swaps small chips for a larger one
 - [ ] The values on the 3D chips can be read with the camera close by
 - [ ] The colored disc under the chips, and the ring in the window, make clear whose chips they are

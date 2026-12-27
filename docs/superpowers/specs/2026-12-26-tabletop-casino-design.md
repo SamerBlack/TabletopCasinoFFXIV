@@ -117,7 +117,7 @@ Up to 8 players at roulette and 5 at blackjack. The host can remove a player bet
 ### The table in the world
 
 - Roulette: a low table, 0.54 yalms high (the legs were halved after the first look in game), with a padded black edge, dark wood and gold. It has the betting field, chips, and a wheel with a ball. Blackjack: a half-round table with cards and chips. **(my call)**
-- Chips have a color per value, with the value on them: 1K red, 5K blue, 25K green, 50K black, 100K purple, 1M gold. A disc under them in the player's color says whose they are.
+- Chips have a color per value, with the value on them: 1K red, 5K blue, 25K green, 50K gold, 100K purple, 1M black with gold letters. A disc under them in the player's color says whose they are.
 - Characters and walls hide the table, and game menus stay on top, as with the chess board.
 - It is for looking only. You play in the window.
 

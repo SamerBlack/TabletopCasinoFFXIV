@@ -22,8 +22,8 @@ public static class TableShapes
     private static readonly Vector4 Gold = Rgb(0xe0ab45), Ivory = Rgb(0xf4efe2);
     private static readonly Vector4 Red = Rgb(0xa3161b), Black = Rgb(0x141417), Green = Rgb(0x0f7a45);
     // In the order of Pile.Values: 1K red, 5K blue, 25K green, 50K black, 100K purple, 1M gold
-    public static readonly Vector4[] ChipColors = [Rgb(0xb0161f), Rgb(0x1f4fb0), Rgb(0x12703f), Rgb(0x1a1a1d), Rgb(0x6b2a86), Rgb(0xe0a92e)];
-    public const int GoldChip = 5;
+    public static readonly Vector4[] ChipColors = [Rgb(0xb0161f), Rgb(0x1f4fb0), Rgb(0x12703f), Rgb(0xe0a92e), Rgb(0x6b2a86), Rgb(0x1a1a1d)];
+    public const int GoldChip = 3, BlackChip = 5; // the black one has gold letters
 
     // One for each player at a table, for the disc under their chips
     public static readonly Vector4[] PlayerColors = [Rgb(0x1f4fb0), Rgb(0xb5651d), Rgb(0x6b2a86), Rgb(0x1c8a8a), Rgb(0xa3161b), Rgb(0x2a2a2e), Rgb(0xb03a7a), Rgb(0x6f7a1f)];

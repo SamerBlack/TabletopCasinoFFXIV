@@ -92,7 +92,7 @@ public static class RouletteField
         var line = gold ? Faded(TableShapes.Rgb(0x462808)) : Faded(TableShapes.Rgb(0xe8c478));
         list.AddCircleFilled(middle, radius * 0.76f, Faded(TableShapes.ChipColors[value] * (gold ? 0.9f : 0.66f)), 32);
         list.AddCircle(middle, radius * 0.76f, line, 32, MathF.Max(1, radius * 0.05f));
-        Text(list, middle, radius * (text.Length switch { <= 2 => 1.05f, 3 => 0.9f, 4 => 0.72f, _ => 0.6f }), gold ? Faded(TableShapes.Rgb(0x1a1206)) : marks, text);
+        Text(list, middle, radius * (text.Length switch { <= 2 => 1.05f, 3 => 0.9f, 4 => 0.72f, _ => 0.6f }), gold ? Faded(TableShapes.Rgb(0x1a1206)) : value == TableShapes.BlackChip ? line : marks, text);
     }
 
     // A chip to choose. True when it is clicked.

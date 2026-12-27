@@ -88,6 +88,7 @@ public static class TablePicture
         const float radius = PrintPlan.ChipSize / 2f;
         var (all, gold) = (new Vector2(radius - 8), value == TableShapes.GoldChip);
         var (body, line) = (TableShapes.ChipColors[value], gold ? new Vector3(70, 40, 8) : Gold);
+        var letters = gold ? line : value == TableShapes.BlackChip ? Gold : Ivory;
         var deep = new Vector3(body.X, body.Y, body.Z) * 255 * (gold ? 0.85f : 0.62f);
         // Turned so that the nearest inlay, or the nearest suit, points up
         static Vector2 Sixth(Vector2 p, float from)
@@ -110,8 +111,8 @@ public static class TablePicture
         }, line);
         // Fine rays behind the value
         Paint(pixels, x, y, all, p => p.Length() > radius * 0.635f || p.Length() < radius * 0.52f ? 1 : MathF.Abs(MathF.Sin(MathF.Atan2(p.Y, p.X) * 36)) * p.Length() / 36 - 0.7f, line);
-        Paint(pixels, x, y, all, p => Suit(Sixth(p, MathF.Tau / 12) + new Vector2(0, radius * 0.895f), Which(p) % 4, 27), gold ? line : Ivory);
-        Text(pixels, text, x, y, (int)(radius * 1.2f), 136, gold ? new Vector3(40, 22, 4) : Ivory, false);
+        Paint(pixels, x, y, all, p => Suit(Sixth(p, MathF.Tau / 12) + new Vector2(0, radius * 0.895f), Which(p) % 4, 27), letters);
+        Text(pixels, text, x, y, (int)(radius * 1.2f), 136, gold ? new Vector3(40, 22, 4) : letters, false);
     }
 
     // Diamond, heart, club, spade, upright, about this high

@@ -24,7 +24,7 @@ The last two can run at the same time. The server, after `npm install` in `serve
 npm test
 npm run test:plugin   # the add-on against a real server, after dotnet build tests
 ```
- The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `chip.bmp`, `values.bmp` and `bank.bmp` (chips up close), `side.bmp` (panels and legs), `tables.bmp`, `royal*.bmp` (the high roller table), `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
+ The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `chip.bmp`, `values.bmp`, `bank.bmp` and `million.bmp` (chips up close), `side.bmp` (panels and legs), `tables.bmp`, `royal*.bmp` (the high roller table), `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
 
 Windows and anything that reads the game can only be tested in game, by the user.
 

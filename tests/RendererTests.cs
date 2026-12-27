@@ -138,6 +138,7 @@ public sealed unsafe class RendererTests : IDisposable
         Save(with, "chips.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.3f, 0.95f, 0.35f), Spot(0.3f, 0.53f, 0.02f)) }), "values.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.5f, 0.85f, -0.2f), Spot(0.5f, 0.53f, -0.4f)) }), "bank.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.72f, 0.80f, -0.24f), Spot(0.72f, 0.55f, -0.4f)) }), "million.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(-0.05f, 0.70f, 0.40f), Spot(0.0f, 0.545f, 0.18f)) }), "chip.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.4f, 0.75f, 1.5f), Spot(0.4f, 0.42f, 0.4f)) }), "side.bmp");
         int Changed(string bet)
