@@ -200,6 +200,18 @@ describe("joining", { concurrency: true }, () => {
   });
 });
 
+describe("high rollers", { concurrency: true }, () => {
+  test("more play chips, and no small bets", async () => {
+    const host = await newTable(server, newId(), { ...CHIPS, style: "highroller" });
+    await host.no("bet", { table: host.table, count: 1, bets: { red: 9999 } }, "limits");
+    await host.bet({ red: 100000 });
+    const { open } = await spin(host);
+    assert.deepEqual([open.style, open.low], ["highroller", 10000]);
+    assert.ok([900000, 1100000].includes(open.players[0].chips));
+    await newTable(server, newId(), { ...GIL, style: "highroller", low: 10000, high: 1000000 });
+  });
+});
+
 describe("spectators", { concurrency: true }, () => {
   test("they see tables when they arrive, and when they close", async () => {
     const host = await newTable(server, newId(), GIL);

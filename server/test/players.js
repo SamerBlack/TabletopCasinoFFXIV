@@ -4,8 +4,8 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 
 export const newId = () => randomBytes(16).toString("base64url");
-export const CHIPS = { kind: "chips", visible: true };
-export const GIL = { kind: "gil", low: 100, high: 10000, visible: true };
+export const CHIPS = { kind: "chips", style: "classic", visible: true };
+export const GIL = { kind: "gil", style: "classic", low: 100, high: 10000, visible: true };
 export const SPOT = { position: [1.5, 0, -20.25], rotation: 0.5, legs: [0, 0.1, 0, 0.2] };
 
 // A connected add-on. until() gives the next message that fits and drops the ones before it.
@@ -47,7 +47,7 @@ export async function connect(server, place, options = {}) {
     close: () => { socket.close(); return closed; },
   };
   if (options.hello !== false) {
-    me.send("hello", { version: 2, player: me.id, watch: options.watch ?? true });
+    me.send("hello", { version: 3, player: me.id, watch: options.watch ?? true });
     await me.until("welcome");
   }
   return me;

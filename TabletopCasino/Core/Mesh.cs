@@ -8,8 +8,9 @@ namespace TabletopCasino.Core;
 
 // What something is made of. TableRenderer's shader knows these numbers. Plain is for shadows.
 // The grain of Wood stands upright, that of Plank runs along X and that of Beam along Z. Cloth and Label can be printed on.
-// On Leather, Print says how far along the edge and how far across it something is, as parts of the whole.
-public enum Surface { Plain, Wood, Metal, Plank, Beam, Cloth, Label, Leather }
+// Velvet is Cloth for the high rollers, and Quilt their Leather, padded in diamonds.
+// On Leather and Quilt, Print says how far along the edge and how far across it something is, as parts of the whole.
+public enum Surface { Plain, Wood, Metal, Plank, Beam, Cloth, Label, Leather, Velvet, Quilt }
 
 [StructLayout(LayoutKind.Sequential)]
 public struct Vertex(Vector3 position, Vector3 normal, Vector4 color, Surface surface = Surface.Plain, Vector2 print = default)

@@ -81,11 +81,11 @@ public sealed class MainWindow : Window
         if (!Practice)
             return;
         Header("Try it alone");
-        ImGui.TextWrapped("Practice guests are pretend people, only on this PC. They open a gil table and play at it, so you can watch and ask for a seat.");
+        ImGui.TextWrapped("Practice guests are pretend people, only on this PC. They open a gil table and play at it, so you can watch and ask for a seat. It is a high roller table when you chose that above.");
         if (plugin.Guests.Count > 0)
             DrawGuestsLeave();
         else if (Button("Let practice guests open a table in front of me", table.CanOpen && WorldTables.Allowed) && FindSpot() is { } spot)
-            plugin.Guests.Add(new PracticeGuest(BankName) { Opens = spot });
+            plugin.Guests.Add(new PracticeGuest(BankName) { Opens = spot, HighRoller = plugin.Configuration.HighRoller });
         // The second one can only ask when the table is there
         if (plugin.Guests is [{ Table: { } open, Opens: not null }])
             plugin.Guests.Add(new PracticeGuest(GuestName) { Wants = open });
@@ -116,35 +116,52 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         if (ImGui.RadioButton("Gil", configuration.OpenGil))
             (configuration.OpenGil, changed) = (true, true);
+        var roller = configuration.HighRoller;
+        if (ImGui.RadioButton("Classic table", !roller))
+            (configuration.HighRoller, changed) = (false, true);
+        ImGui.SameLine();
+        if (ImGui.RadioButton("High roller table", roller))
+            (configuration.HighRoller, changed) = (true, true);
+        roller = configuration.HighRoller;
+        var (low, high) = roller ? (configuration.HighRollerLow, configuration.HighRollerHigh) : (configuration.Low, configuration.High);
         if (configuration.OpenGil)
         {
-            var (low, high) = (configuration.Low, configuration.High);
-            if (Amount("Lowest bet", ref low))
-                (configuration.Low, configuration.High, changed) = (low, Math.Max(low, configuration.High), true);
-            if (Amount("Most per player in one round", ref high))
-                (configuration.High, configuration.Low, changed) = (high, Math.Min(high, configuration.Low), true);
-            ImGui.TextWrapped($"You are the bank and don't bet. Bets from {Money(configuration.Low)} to {Money(configuration.High)} gil. With {RouletteGame.Seats} players, the most you could lose in one round is {Money(RouletteGame.Seats * 35L * configuration.High)} gil.");
+            var least = roller ? RouletteGame.HighRollerLow : 1;
+            var lowChanged = Amount("Lowest bet", ref low, least);
+            var highChanged = Amount("Most per player in one round", ref high, least);
+            if (lowChanged || highChanged)
+            {
+                // The one that was typed wins
+                (low, high, changed) = (highChanged ? Math.Min(low, high) : low, highChanged ? high : Math.Max(low, high), true);
+                if (roller)
+                    (configuration.HighRollerLow, configuration.HighRollerHigh) = (low, high);
+                else
+                    (configuration.Low, configuration.High) = (low, high);
+            }
+            ImGui.TextWrapped($"You are the bank and don't bet. Bets from {Money(low)} to {Money(high)} gil. With {RouletteGame.Seats} players, the most you could lose in one round is {Money(RouletteGame.Seats * 35L * high)} gil.");
             ImGui.TextColored(Warning, Trust);
         }
         else
-            ImGui.TextWrapped("For practice. Everyone starts with 10,000 chips, you play too, and nobody owes anything.");
+            ImGui.TextWrapped($"For practice. Everyone starts with {(roller ? "1,000,000" : "10,000")} chips, you play too, and nobody owes anything.");
+        if (roller)
+            ImGui.TextWrapped("Midnight blue velvet, black lacquer and gold. Bets start at 10,000.");
         var watch = configuration.OthersCanWatch;
         if (ImGui.Checkbox("Others nearby can watch", ref watch))
             (configuration.OthersCanWatch, changed) = (watch, true);
         if (changed)
             configuration.Save();
         if (Button("Open a roulette table in front of me", table.CanOpen && WorldTables.Allowed) && FindSpot() is { } spot)
-            table.Open(spot, configuration.OpenGil, configuration.Low, configuration.High, configuration.OthersCanWatch);
+            table.Open(spot, configuration.OpenGil, low, high, configuration.OthersCanWatch, roller);
     }
 
     private const string Trust = "Bets are on trust. The add-on can't make anyone pay.";
 
-    private static bool Amount(string label, ref int value)
+    private static bool Amount(string label, ref int value, int least)
     {
         ImGui.SetNextItemWidth(130 * ImGuiHelpers.GlobalScale);
         if (!ImGui.InputInt(label, ref value, 0, 0))
             return false;
-        value = Math.Clamp(value, 1, (int)RouletteTable.MostAtOnce);
+        value = Math.Clamp(value, least, (int)RouletteTable.MostAtOnce);
         return true;
     }
 
@@ -177,7 +194,7 @@ public sealed class MainWindow : Window
             ImGui.TextDisabled("None at the moment.");
     }
 
-    public static string Rules(RouletteGame game) => game.Gil ? $"roulette for gil, {Money(game.Low)} to {Money(game.High)} per round" : "roulette with play chips";
+    public static string Rules(RouletteGame game) => $"{(game.HighRoller ? "high roller roulette" : "roulette")} {(game.Gil ? $"for gil, {Money(game.Low)} to {Money(game.High)} per round" : "with play chips")}";
 
     private void DrawUnpaid(List<Unpaid> unpaid)
     {
@@ -203,8 +220,32 @@ public sealed class MainWindow : Window
         plugin.Configuration.Save();
     }
 
-    private static void DrawSettings(Configuration configuration)
+    private void DrawSettings(Configuration configuration)
     {
+        var (sounds, others, volume) = (configuration.Sounds, configuration.OtherTableSounds, configuration.SoundVolume * 100);
+        if (ImGui.Checkbox("Sounds", ref sounds))
+        {
+            configuration.Sounds = sounds;
+            configuration.Save();
+        }
+        ImGui.BeginDisabled(!sounds);
+        ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
+        if (ImGui.SliderFloat("Volume", ref volume, 0, 100, "%.0f%%"))
+            configuration.SoundVolume = Math.Clamp(volume / 100, 0, 1);
+        // Heard and saved once it is let go
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            configuration.Save();
+            plugin.Sounds.Play(CasinoSound.ChipOnChip);
+        }
+        if (ImGui.Checkbox("Hear other people's tables", ref others))
+        {
+            configuration.OtherTableSounds = others;
+            configuration.Save();
+        }
+        ImGui.EndDisabled();
+        ImGui.TextDisabled("They also follow the game's own volume for sound effects.");
+        ImGui.Separator();
         var (tables, signs) = (configuration.ShowTables, configuration.ShowSigns);
         if (ImGui.Checkbox("Show other people's tables in the world", ref tables))
         {
@@ -263,10 +304,10 @@ public sealed class MainWindow : Window
         width = MathF.Max(width, 300 * ImGuiHelpers.GlobalScale);
         var configuration = plugin.Configuration;
         var values = ChipStack.Values(game);
-        var chosen = game.Gil ? configuration.GilChip : configuration.Chip;
+        var chosen = game.HighRoller ? configuration.HighRollerChip : game.Gil ? configuration.GilChip : configuration.Chip;
         var chip = values.Contains(chosen) ? chosen : values[0];
         var stacks = ChipStack.Of(game, table.Seat!.Player, table.Bets);
-        if (RouletteField.Draw(width, stacks, table.Bets, table.CanBet, chip, table.Me?.Seat ?? 0, game.Phase == Phase.Paying ? game.Last[0] : null) is { } bet)
+        if (RouletteField.Draw(width, stacks, table.Bets, table.CanBet, chip, table.Me?.Seat ?? 0, game.Phase == Phase.Paying ? game.Last[0] : null, game.HighRoller) is { } bet)
             table.Place(bet.Name, chip);
 
         if (table.Betting)
@@ -307,11 +348,14 @@ public sealed class MainWindow : Window
             ImGui.SameLine();
             if (!ImGui.RadioButton(Money(value), chip == value))
                 continue;
-            if (game.Gil)
+            if (game.HighRoller)
+                configuration.HighRollerChip = value;
+            else if (game.Gil)
                 configuration.GilChip = value;
             else
                 configuration.Chip = (int)value;
             configuration.Save();
+            plugin.Sounds.Play(CasinoSound.ChipUp);
         }
         ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
         if (Button("Undo", table.CanUndo))
@@ -325,8 +369,8 @@ public sealed class MainWindow : Window
 
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted($"On the table: {Money(table.OnTable)}     {(game.Gil ? "You can still bet" : "Chips left")}: {Money(table.Free)}");
-        if (!game.Gil && table.Ready && table is { Free: 0, OnTable: 0 })
-            ImGui.TextColored(Warning, table.IsHost ? "You are out of chips. Close the table and open a new one to get 10,000 again." : "You are out of chips. Leave and ask for a seat again to get 10,000 again.");
+        if (!game.Gil && table.Ready && table.OnTable == 0 && table.Free < game.Low)
+            ImGui.TextColored(Warning, $"You are out of chips. {(table.IsHost ? "Close the table and open a new one" : "Leave and ask for a seat again")} to get {Money(game.StartChips)} again.");
     }
 
     private void DrawRequest(RouletteTable table, string player)

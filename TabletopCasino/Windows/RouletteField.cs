@@ -10,11 +10,11 @@ namespace TabletopCasino.Windows;
 // The flat field in the window, with the same measures as the cloth on the 3D table
 public static class RouletteField
 {
-    private static readonly uint Felt = Color(0x0c5a3b), Line = Color(0xe8c478), Ivory = Color(0xf6f0de), Red = Color(0xaa121a), Black = Color(0x101013),
+    private static readonly uint Felt = ImGui.ColorConvertFloat4ToU32(TableLook.Classic.Cloth), Velvet = ImGui.ColorConvertFloat4ToU32(TableLook.HighRoller.Cloth), Line = Color(0xe8c478), Ivory = Color(0xf6f0de), Red = Color(0xaa121a), Black = Color(0x101013),
         Hover = ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.28f)), Winner = Color(0xffd95e);
 
     // Returns the bet that was clicked, or null. stacks: everyone's chips. bets: mine. seat: for my color. winner: the number to light up.
-    public static Bet? Draw(float width, IReadOnlyList<ChipStack> stacks, IReadOnlyDictionary<string, long> bets, bool open, long chip, int seat, int? winner)
+    public static Bet? Draw(float width, IReadOnlyList<ChipStack> stacks, IReadOnlyDictionary<string, long> bets, bool open, long chip, int seat, int? winner, bool highRoller)
     {
         var cloth = RouletteLayout.Printed;
         var scale = width / (cloth.Right - cloth.Left);
@@ -26,7 +26,8 @@ public static class RouletteField
         var aimed = open && ImGui.IsItemHovered() ? RouletteBets.At(mouse.X + cloth.Left, mouse.Y + cloth.Top) : null;
 
         var list = ImGui.GetWindowDrawList();
-        list.AddRectFilled(origin, origin + size, Felt, 4);
+        list.AddRectFilled(origin, origin + size, highRoller ? Velvet : Felt, 4);
+        var letters = highRoller ? Line : Ivory;
         var thick = MathF.Max(1, scale * 0.0035f);
         foreach (var (index, field) in RouletteLayout.Fields.Index())
         {
@@ -37,15 +38,19 @@ public static class RouletteField
             {
                 var (x, y) = (new Vector2(half.X * 0.85f, 0), new Vector2(0, half.Y * 0.75f));
                 list.AddQuadFilled(middle - x, middle - y, middle + x, middle + y, paint);
-                list.AddQuad(middle - x, middle - y, middle + x, middle + y, Ivory, thick);
+                list.AddQuad(middle - x, middle - y, middle + x, middle + y, letters, thick);
             }
             else if (field.Color != FieldColor.Cloth)
+            {
                 list.AddRectFilled(middle - half * 0.82f, middle + half * 0.82f, paint, half.X * 0.8f);
+                if (highRoller)
+                    list.AddRect(middle - half * 0.82f, middle + half * 0.82f, Line, half.X * 0.8f, ImDrawFlags.None, thick);
+            }
             if (index <= 36 && aimed?.Numbers.Contains(index) == true)
                 list.AddRectFilled(from, to, Hover);
             list.AddRect(from, to, Line, 0, ImDrawFlags.None, thick);
             if (field.Text is not ("RED" or "BLACK"))
-                Text(list, middle, scale * (index <= 36 ? 0.052f : 0.036f), Ivory, field.Text);
+                Text(list, middle, scale * (index <= 36 ? 0.052f : 0.036f), field.Color == FieldColor.Cloth ? letters : Ivory, field.Text);
             if (index == winner)
                 list.AddRect(from, to, Winner, 0, ImDrawFlags.None, thick * 3.5f);
         }

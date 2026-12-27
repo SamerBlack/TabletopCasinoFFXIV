@@ -79,6 +79,22 @@ public sealed unsafe class RendererTests : IDisposable
     }
 
     [Fact]
+    public void High_roller_table_looks_different()
+    {
+        var plain = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing });
+        ChipStack Stack(string bet, int count, int color) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, count, color);
+        table[0] = table[0] with { HighRoller = true, Chips = [Stack("17", 6, 0), Stack("red", 9, 4), Stack("25-26-28-29", 3, 3)] };
+        var rich = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing });
+        Save(rich, "royal.bmp");
+        var cloth = (285 * Width + 400) * 4; // between the wheel and the numbers
+        Assert.True(plain.Rgba[cloth + 1] > plain.Rgba[cloth + 2]); // green
+        Assert.True(rich.Rgba[cloth + 2] > rich.Rgba[cloth + 1]); // blue
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(-0.8f, 1.4f, 0.75f), Spot(-0.8f, 0.53f, 0)) }), "royal-wheel.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.45f, 1.5f, 0.7f), Spot(0.45f, 0.53f, 0.05f)) }), "royal-cloth.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(1.15f, 0.85f, 0.85f), Spot(1.0f, 0.50f, 0.42f)) }), "royal-edge.bmp");
+    }
+
+    [Fact]
     public void Several_tables_at_once()
     {
         var from = Look(new Vector3(0, 3.5f, 5.5f), new Vector3(0, 0.3f, -0.5f));

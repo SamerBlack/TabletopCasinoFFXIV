@@ -15,6 +15,7 @@ public sealed class ShownTable
     private double? leaving;
 
     public RouletteGame? Game => leaving == null ? game : null;
+    public IReadOnlyList<ChipStack> Chips => chips;
     public PlacedTable? Now { get; private set; }
 
     // table: the one to show, or null. me and bets: see ChipStack.Of
@@ -36,7 +37,7 @@ public sealed class ShownTable
         if (leaving != null && opacity <= 0)
             Clear();
         else
-            Now = new PlacedTable(game.Position, game.Rotation, game.Spin is { } spin ? WheelSpin.At(now - spin.Start, spin.Result) : null, game.Legs, (float)Math.Clamp(opacity, 0, 1), chips);
+            Now = new PlacedTable(game.Position, game.Rotation, game.Spin is { } spin ? WheelSpin.At(now - spin.Start, spin.Result) : null, game.Legs, (float)Math.Clamp(opacity, 0, 1), chips, game.HighRoller);
     }
 
     // At once, for when the place is gone too

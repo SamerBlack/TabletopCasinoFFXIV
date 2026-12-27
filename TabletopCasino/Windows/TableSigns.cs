@@ -35,7 +35,7 @@ public static class TableSigns
             Phase.Paying => $"{game.Last[0]}, {MainWindow.ColorOf(game.Last[0]).Name}",
             _ => "Bets are open",
         };
-        List<(string Text, Vector4 Color)[]> lines = [[(host == null ? "Roulette" : $"{host}'s table", new Vector4(0.95f, 0.8f, 0.45f, 1))], [(Limits(game), white)], [(happening, white)]];
+        List<(string Text, Vector4 Color)[]> lines = [[(host == null ? (game.HighRoller ? "High roller roulette" : "Roulette") : $"{host}'s {(game.HighRoller ? "high roller table" : "table")}", new Vector4(0.95f, 0.8f, 0.45f, 1))], [(Limits(game), white)], [(happening, white)]];
         if (game.Last.Count > 0)
             lines.Add([.. game.Last.Take(6).Select(n => ($"{n}  ", MainWindow.ColorOf(n).Color))]);
 

@@ -12,7 +12,7 @@ namespace TabletopCasino.World;
 
 // Rotation is where the players' side points, in radians, the same way the game turns characters. No ball before the first spin.
 // Legs: how much further than usual each leg reaches down, on uneven ground.
-public readonly record struct PlacedTable(Vector3 Position, float Rotation, BallSpot? Ball = null, Vector4 Legs = default, float Opacity = 1, IReadOnlyList<ChipStack>? Chips = null);
+public readonly record struct PlacedTable(Vector3 Position, float Rotation, BallSpot? Ball = null, Vector4 Legs = default, float Opacity = 1, IReadOnlyList<ChipStack>? Chips = null, bool HighRoller = false);
 
 public unsafe struct SceneInput
 {
@@ -48,6 +48,7 @@ public sealed unsafe class TableRenderer : IDisposable
     }
 
     private readonly record struct Part(uint Count, uint FirstIndex, int FirstVertex);
+    private sealed record Model(Part Table, Part Leg, Part Bowl, Part Rotor, Part[] Chips);
 
     // The sizes that the shader needs to know: the cloth, and the padded edge along and across
     private static readonly string Sizes = FormattableString.Invariant($"""
@@ -199,6 +200,23 @@ public sealed unsafe class TableRenderer : IDisposable
             return saturate(0.5 - far / max(fine, 0.02));
         }
 
+        // Rows of fans woven into the velvet, like the scales of a fish. 1 on their lines
+        float Fans(float2 p, float fine)
+        {
+            p.y = -p.y; // they open away from the players
+            float first = floor(p.y * 2) - 1;
+            for (int i = 0; i < 3; i++)
+            {
+                float row = first + i;
+                float2 middle = float2(floor(p.x + 0.5 * fmod(abs(row), 2)) + 0.5 - 0.5 * fmod(abs(row), 2), row * 0.5);
+                float far = length(p - middle) * 2;
+                if (far >= 1) continue;
+                float ring = abs(frac(far * 4 + 0.5) - 0.5) / 4;
+                return saturate(1 - ring / max(0.035, fine * 2));
+            }
+            return 0;
+        }
+
         // What a polished surface mirrors: long lamps above the table
         float3 Lamps(float3 way)
         {
@@ -238,10 +256,10 @@ public sealed unsafe class TableRenderer : IDisposable
             float3 color = Linear(p.color.rgb);
             // Its colors are already multiplied by its opacity
             float4 ink = print.Sample(smoothly, p.print);
-            if (made == 5 || made == 6) color = color * (1 - ink.a) + Linear(ink.rgb / max(ink.a, 0.001)) * ink.a;
+            if (made == 5 || made == 6 || made == 8) color = color * (1 - ink.a) + Linear(ink.rgb / max(ink.a, 0.001)) * ink.a;
             color = lerp(dot(color, float3(0.21, 0.72, 0.07)), color, 0.84); // the game's own colors are softer
             float gloss = 0.35, shine = 40, dark = 1;
-            float metal = made == 2, height = 0, mirror = 0;
+            float metal = made == 2, height = 0, mirror = 0, velvet = 0;
             float pixel = length(fwidth(spot));
             if (made == 1 || made == 3 || made == 4)
             {
@@ -298,6 +316,34 @@ public sealed unsafe class TableRenderer : IDisposable
                 height += 0.0016 * stitch * sqrt(saturate(1 - pow(seam / 0.0016, 2)));
                 gloss = lerp(0.2 + 0.25 * pad, 0.1, stitch); shine = 18; mirror = 0.03 * (1 - stitch);
             }
+            else if (made == 8) // velvet: short hairs that lie this way and that, and shine at their tips
+            {
+                float lie = Clouds(spot * float3(7, 1, 15) + 4), hair = Calm(Noise(spot * float3(1500, 1, 1100)), 0.5, pixel * 1500);
+                float fan = Fans(spot.xz / 0.115, pixel / 0.115) * (1 - saturate(pixel * 60 - 0.3));
+                color *= (0.62 + 0.62 * lie) * (0.8 + 0.4 * hair);
+                color *= 1 + 0.75 * fan * (1 - ink.a);
+                height = 0.00025 * hair + 0.0035 * lie;
+                velvet = (1 - 0.8 * ink.a) * (0.5 + lie);
+                dark *= Nearby(spot.xz);
+                gloss = 0.04; shine = 5;
+            }
+            else if (made == 9) // padded leather: soft diamonds, with a gold button where the folds cross
+            {
+                float2 at = p.print * EDGE, q = float2(p.print.x * 124, (at.y - 0.085) / 0.055);
+                float2 fold = abs(frac(float2(q.x + q.y, q.x - q.y) + 0.5) - 0.5); // 0 in a fold
+                float fine = max(length(fwidth(at)), 0.0002) / 0.055, soft = saturate(1.6 - fine * 6);
+                float2 rise = saturate(fold * 2);
+                rise *= 2 - rise;
+                float puffy = rise.x * rise.y;
+                height = 0.0045 * puffy * soft + 0.00005 * Calm(Noise(float3(at * 700, 1)), 0.5, length(fwidth(at)) * 700);
+                float crease = saturate(1 - min(fold.x, fold.y) / 0.09);
+                dark *= 1 - 0.55 * crease * lerp(0.35, 1, soft);
+                float button = saturate(0.5 + (0.0052 / 0.055 - length(fold) * 0.7071) / fine);
+                color = lerp(color * (0.92 + 0.12 * puffy), Linear(float3(0.88, 0.67, 0.27)), button);
+                height += 0.0022 * button; dark = lerp(dark, 1, button);
+                metal = button;
+                gloss = lerp(0.45, 1, button); shine = 30; mirror = lerp(0.05, 0.5, button);
+            }
             else { gloss = 0.45; shine = 110; mirror = 0.05; }
             if (height != 0) n = Bumped(n, spot, height);
 
@@ -315,6 +361,9 @@ public sealed unsafe class TableRenderer : IDisposable
             // Gold: deep where the room is dark, nearly white where a lamp is
             float3 gold = color * (spark * 1.2 + lerp(below * 0.6, sky, smoothstep(-0.3, 0.9, reflect(-eye, n).y)) * 1.15) + lerp(color, 1, 0.35) * lamps * 0.8;
             shiny = lerp(shiny, gold / (1 + 0.3 * dot(gold, 0.333)), metal);
+            // Velvet is bright where one looks along it, and deep from above
+            float along = 1 - saturate(dot(n, eye));
+            color *= 1 + velvet * (2.6 * along * along - 0.15);
             color = (color * light * (1 - 0.55 * metal) * 0.86 + shiny) * dark * here;
             return float4(pow(saturate(color), 1 / 2.2) * p.color.a, p.color.a);
         }
@@ -372,8 +421,8 @@ public sealed unsafe class TableRenderer : IDisposable
     private readonly ID3D11ShaderResourceView* probeView;
     private long probed;
     private readonly ID3D11SamplerState* smoothly;
-    private readonly ID3D11Texture2D* printTexture;
-    private readonly ID3D11ShaderResourceView* printView;
+    private readonly ID3D11ShaderResourceView* classicPrint;
+    private readonly ID3D11ShaderResourceView* highRollerPrint;
     private readonly ID3D11InputLayout* layout;
     private readonly ID3D11Buffer* vertices;
     private readonly ID3D11Buffer* indices;
@@ -384,8 +433,8 @@ public sealed unsafe class TableRenderer : IDisposable
     private readonly ID3D11DepthStencilState* seeThrough;
 
     private const float ChipSize = 1.2f; // a little larger than the bank's, to be seen from where the players stand
-    private readonly Part table, leg, bowl, rotor, ball, shadow;
-    private readonly Part[] chips;
+    private readonly Part ball, shadow;
+    private readonly Model classic, highRoller;
 
     private int width, height;
     private ID3D11Texture2D* smooth;
@@ -433,17 +482,8 @@ public sealed unsafe class TableRenderer : IDisposable
             code = Compile("TablePS", "ps_5_0");
             fixed (ID3D11PixelShader** p = &tablePs) Check(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), null, p));
             Own(tablePs);
-            // With smaller copies of itself, so it stays calm from far away
-            var pictureDesc = new D3D11_TEXTURE2D_DESC(DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, PrintPlan.Width, PrintPlan.Height, 1, 0,
-                (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET),
-                miscFlags: (uint)D3D11_RESOURCE_MISC_FLAG.D3D11_RESOURCE_MISC_GENERATE_MIPS);
-            fixed (ID3D11Texture2D** p = &printTexture) Check(device->CreateTexture2D(&pictureDesc, null, p));
-            Own(printTexture);
-            fixed (ID3D11ShaderResourceView** p = &printView) Check(device->CreateShaderResourceView((ID3D11Resource*)printTexture, null, p));
-            Own(printView);
-            fixed (byte* pixels = TablePicture.Make())
-                immediate->UpdateSubresource((ID3D11Resource*)printTexture, 0, null, pixels, PrintPlan.Width * 4, 0);
-            immediate->GenerateMips(printView);
+            classicPrint = Print(false);
+            highRollerPrint = Print(true);
             var samplerDesc = new D3D11_SAMPLER_DESC
             {
                 Filter = D3D11_FILTER.D3D11_FILTER_ANISOTROPIC,
@@ -482,13 +522,12 @@ public sealed unsafe class TableRenderer : IDisposable
                 allIndices.AddRange(mesh.Indices);
                 return part;
             }
-            table = Add(TableShapes.Table());
-            leg = Add(TableShapes.Leg());
-            bowl = Add(TableShapes.Bowl());
-            rotor = Add(TableShapes.Rotor());
+            Model AddModel(TableLook look) => new(Add(TableShapes.Table(look)), Add(TableShapes.Leg(look)), Add(TableShapes.Bowl(look)), Add(TableShapes.Rotor(look)),
+                TableShapes.PlayerColors.Select(color => Add(TableShapes.PlayerChip(color, look))).ToArray());
+            classic = AddModel(TableLook.Classic);
+            highRoller = AddModel(TableLook.HighRoller);
             ball = Add(TableShapes.Ball());
             shadow = Add(TableShapes.Shadow());
-            chips = TableShapes.PlayerColors.Select(color => Add(TableShapes.PlayerChip(color))).ToArray();
             vertices = MakeBuffer<Vertex>(CollectionsMarshal.AsSpan(allVertices), D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER);
             indices = MakeBuffer<int>(CollectionsMarshal.AsSpan(allIndices), D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER);
             constants = MakeBuffer<Constants>([default], D3D11_BIND_FLAG.D3D11_BIND_CONSTANT_BUFFER);
@@ -535,6 +574,24 @@ public sealed unsafe class TableRenderer : IDisposable
             Dispose();
             throw;
         }
+    }
+
+    // What is printed on one design's cloth and wheel, with smaller copies of itself, so it stays calm from far away
+    private ID3D11ShaderResourceView* Print(bool highRoller)
+    {
+        var desc = new D3D11_TEXTURE2D_DESC(DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, PrintPlan.Width, PrintPlan.Height, 1, 0,
+            (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET),
+            miscFlags: (uint)D3D11_RESOURCE_MISC_FLAG.D3D11_RESOURCE_MISC_GENERATE_MIPS);
+        ID3D11Texture2D* texture;
+        Check(device->CreateTexture2D(&desc, null, &texture));
+        Own(texture);
+        ID3D11ShaderResourceView* view;
+        Check(device->CreateShaderResourceView((ID3D11Resource*)texture, null, &view));
+        Own(view);
+        fixed (byte* pixels = TablePicture.Make(highRoller))
+            immediate->UpdateSubresource((ID3D11Resource*)texture, 0, null, pixels, PrintPlan.Width * 4, 0);
+        immediate->GenerateMips(view);
+        return view;
     }
 
     // The picture stays valid until the next Draw or Dispose
@@ -631,7 +688,6 @@ public sealed unsafe class TableRenderer : IDisposable
         context->RSSetViewports(1, &viewport);
         fixed (ID3D11RenderTargetView** target = &smoothTarget) context->OMSetRenderTargets(1, target, depthTarget);
         fixed (ID3D11ShaderResourceView** view = &probeView) context->PSSetShaderResources(3, 1, view);
-        fixed (ID3D11ShaderResourceView** view = &printView) context->PSSetShaderResources(2, 1, view);
         fixed (ID3D11SamplerState** sampler = &smoothly) context->PSSetSamplers(0, 1, sampler);
         context->IASetInputLayout(layout);
         uint stride = (uint)sizeof(Vertex), offset = 0;
@@ -649,24 +705,27 @@ public sealed unsafe class TableRenderer : IDisposable
         foreach (var placed in tables)
         {
             var tint = new Vector4(1, 1, 1, placed.Opacity);
+            var model = placed.HighRoller ? highRoller : classic;
+            var print = placed.HighRoller ? highRollerPrint : classicPrint;
+            context->PSSetShaderResources(2, 1, &print);
             context->OMSetDepthStencilState(solid, 0);
-            DrawPart(table, Place(placed, Vector3.Zero), tint, 0.02f);
+            DrawPart(model.Table, Place(placed, Vector3.Zero), tint, 0.02f);
             for (var i = 0; i < 4; i++)
-                DrawPart(leg, TableShapes.LongLeg(placed.Legs[i]) * Place(placed, TableShapes.Legs[i]), tint, 0.02f);
+                DrawPart(model.Leg, TableShapes.LongLeg(placed.Legs[i]) * Place(placed, TableShapes.Legs[i]), tint, 0.02f);
             context->OMSetDepthStencilState(seeThrough, 0);
             DrawPart(shadow, Matrix4x4.CreateScale(0.47f, 1, 0.47f) * Place(placed, middle + new Vector3(0, 0.002f, 0)), tint, 0.02f);
             foreach (var stack in (placed.Chips ?? []).Where(s => s.Below == 0))
                 DrawPart(shadow, Matrix4x4.CreateScale(0.034f, 1, 0.034f) * Place(placed, new Vector3(stack.X, RouletteLayout.TopY + 0.002f, stack.Z)), tint, 0.02f);
             context->OMSetDepthStencilState(solid, 0);
-            DrawPart(bowl, Place(placed, middle), tint, 0.02f);
-            DrawPart(rotor, Matrix4x4.CreateRotationY(-(placed.Ball?.Rotor ?? 0)) * Place(placed, middle), tint, 0.02f);
+            DrawPart(model.Bowl, Place(placed, middle), tint, 0.02f);
+            DrawPart(model.Rotor, Matrix4x4.CreateRotationY(-(placed.Ball?.Rotor ?? 0)) * Place(placed, middle), tint, 0.02f);
             foreach (var stack in placed.Chips ?? [])
                 for (var i = stack.Below; i < stack.Below + stack.Count; i++)
                 {
                     // Nobody stacks chips perfectly
                     var (askewX, askewZ) = MathF.SinCos(i * 2.4f + stack.X * 90);
                     var at = new Vector3(stack.X + askewX * 0.0008f, RouletteLayout.TopY + 0.0025f + i * TableShapes.ChipHeight * ChipSize, stack.Z + askewZ * 0.0008f);
-                    DrawPart(chips[stack.Color % chips.Length], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(i * 1.3f) * Place(placed, at), tint, 0.02f);
+                    DrawPart(model.Chips[stack.Color % model.Chips.Length], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(i * 1.3f) * Place(placed, at), tint, 0.02f);
                 }
             if (placed.Ball is not { Visible: true } spot)
                 continue;

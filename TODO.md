@@ -4,6 +4,20 @@
 - [x] `/casino` opens the window, and isn't taken by another add-on
 - [ ] Switching the add-on off and on again in `/xlplugins` gives no error
 
+## Test in game: high roller table and sounds
+- [ ] **High roller table**: blue velvet, black and gold, cream padded edge, and **HIGH ROLLER** in gold on the cloth
+- [ ] It looks right by day, at night and indoors, and the velvet and padding don't flicker when the camera moves
+- [ ] With play chips it starts with 1,000,000, and the chips are 10,000, 25,000, 50,000 and 100,000. The classic table has 25 too
+- [ ] For gil, the lowest bet can't go under 10,000
+- [ ] Practice guests also open a high roller table when that is chosen
+- [ ] Choosing a chip, putting it on cloth, putting it on another chip and taking it back all sound different
+- [ ] **Spin**: a bell for last bets, the ball rolls and slows, ticks past the gold pieces, and the hops are heard exactly when they are seen
+- [ ] After the spin: the rake for losing chips, a payout when someone wins, and a short tune when I win
+- [ ] Someone asks for a seat: two knocks
+- [ ] Sounds come from the table's side when the camera turns, and fade when walking away
+- [ ] **Settings**: volume, off, and other people's tables. Muting the game, or its sound effects, mutes the table too
+- [ ] Switching the add-on off during a spin stops the sound, without an error
+
 ## Test in game: gil tables, alone with practice guests
 Needs the practice server: double-click `Practice server.cmd`.
 

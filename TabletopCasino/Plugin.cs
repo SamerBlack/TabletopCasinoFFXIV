@@ -22,6 +22,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
+    [PluginService] internal static IGameConfig GameConfig { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
     private const string CommandName = "/casino";
@@ -29,6 +30,7 @@ public sealed class Plugin : IDalamudPlugin
     public Configuration Configuration { get; }
     public WorldTables World { get; } = new();
     public RouletteTable Table { get; }
+    public WorldSounds Sounds { get; }
     // Pretend people, only on the practice server
     public List<PracticeGuest> Guests { get; } = [];
 
@@ -47,6 +49,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Table = new RouletteTable(Configuration.Seat);
+        Sounds = new WorldSounds(Configuration);
         Table.SeatChanged += () =>
         {
             Configuration.Seat = Table.Seat;
@@ -96,6 +99,7 @@ public sealed class Plugin : IDalamudPlugin
         NoteUnpaid();
         OpenForRequests();
         ShowTables();
+        Sounds.Update(shown.Values, Table.Game?.Id, Table.Seat?.Player ?? "");
     }
 
     private void NoteUnpaid()
@@ -113,7 +117,10 @@ public sealed class Plugin : IDalamudPlugin
         asked.IntersectWith(requests);
         foreach (var player in requests)
             if (asked.Add(player))
+            {
                 mainWindow.IsOpen = true;
+                Sounds.Play(CasinoSound.Knock);
+            }
     }
 
     private void ShowTables()
@@ -183,6 +190,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.Draw -= World.Draw;
         RemoveGuests();
         Table.Dispose();
+        Sounds.Dispose();
         CommandManager.RemoveHandler(CommandName);
         windows.RemoveAllWindows();
         // Between frames, so the picture isn't taken away while it is being shown

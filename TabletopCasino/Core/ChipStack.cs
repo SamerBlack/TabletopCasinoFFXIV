@@ -42,17 +42,18 @@ public readonly record struct ChipStack(float X, float Z, int Count, int Color, 
         return (int)Math.Clamp(count, 1, Highest);
     }
 
-    public static readonly IReadOnlyList<long> Practice = [10, 50, 100, 500, 1000];
+    public static readonly IReadOnlyList<long> Practice = [10, 25, 50, 100, 500, 1000], PracticeHigh = [10_000, 25_000, 50_000, 100_000];
 
-    // The chips to choose from at a table: the smallest bet, and round numbers above it
+    private const int MostValues = 6;
+    private static readonly long[] Usual = [1, 5, 10, 25, 50, 100, 500, 1000, 5000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 5_000_000, 10_000_000, 50_000_000, 100_000_000];
+
+    // The chips to choose from at a table: the smallest bet, and the usual ones above it
     public static IReadOnlyList<long> Values(RouletteGame game)
     {
         if (!game.Gil)
-            return Practice;
-        var values = new List<long> { game.Low };
-        for (long round = 1; round <= game.High && values.Count < 5; round *= 10)
-            if (round > game.Low)
-                values.Add(round);
-        return values;
+            return game.HighRoller ? PracticeHigh : Practice;
+        long[] values = [game.Low, .. Usual.Where(v => v > game.Low && v <= game.High)];
+        // With wide limits some are left out, but never the smallest and the largest
+        return values.Length <= MostValues ? values : Enumerable.Range(0, MostValues).Select(i => values[i * (values.Length - 1) / (MostValues - 1)]).ToArray();
     }
 }

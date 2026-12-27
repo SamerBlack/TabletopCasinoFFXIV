@@ -18,10 +18,11 @@ public static class WheelSpin
     public const float PocketEdge = 0.212f, PocketTop = 0.030f, PocketEnd = 0.165f, PocketFloor = 0.016f;
 
     private const int WheelTurns = 3;
-    private const double InHand = 0.4; // the dealer has the ball
+    public const double InHand = 0.4; // the dealer has the ball
     private const float BallTurns = 0.115f; // times the square of the seconds left
     private const float OnTrack = TrackEdge - BallSize, InPocket = 0.19f;
-    private const double LeavesTrack = 2.8, Bounces = 1.2; // seconds left
+    public const double LeavesTrack = 2.8, Bounces = 1.2; // seconds left
+    public const int Hops = 3;
 
     // Clockwise, as on every wheel with one zero
     public static readonly IReadOnlyList<int> Order =
@@ -58,10 +59,10 @@ public static class WheelSpin
             var radius = float.Lerp(OnTrack, RingEdge, down);
             return (radius, float.Lerp(RingHeight, TrackHeight, (radius - RingEdge) / (TrackEdge - RingEdge)));
         }
-        // Three hops over the pockets, each lower than the one before
+        // Hops over the pockets, each lower than the one before
         var near = left / (float)Bounces;
         var ground = float.Lerp(PocketFloor, RingHeight, Smooth(near * 1.6f));
-        return (float.Lerp(InPocket, RingEdge, Smooth(near)), ground + 0.05f * near * MathF.Abs(MathF.Sin(near * MathF.PI * 3)));
+        return (float.Lerp(InPocket, RingEdge, Smooth(near)), ground + 0.05f * near * MathF.Abs(MathF.Sin(near * MathF.PI * Hops)));
     }
 
     private static float Smooth(float part)

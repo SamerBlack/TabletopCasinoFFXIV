@@ -22,6 +22,7 @@ public sealed class PracticeGuest(string name, TimeSpan? firstRetry = null) : ID
     public string? Wants { get; set; }
     // Where it opens a table, when it is a host
     public Spot? Opens { get; set; }
+    public bool HighRoller { get; set; }
     // Its seat was taken away, its table is closed, or it got no seat
     public bool Done => table.Seat == null && (hadSeat || leaving || (asked && table.Asking == null));
 
@@ -52,7 +53,7 @@ public sealed class PracticeGuest(string name, TimeSpan? firstRetry = null) : ID
         if (table.Seat == null)
         {
             if (Opens is { } spot && !hadSeat)
-                table.Open(spot, true, 1000, 100_000);
+                table.Open(spot, true, HighRoller ? RouletteGame.HighRollerLow : 1000, HighRoller ? 1_000_000 : 100_000, highRoller: HighRoller);
             else if (Wants != null && !hadSeat)
             {
                 table.Join(Wants);
@@ -83,10 +84,10 @@ public sealed class PracticeGuest(string name, TimeSpan? firstRetry = null) : ID
         }
         else if (table.CanBet && table.Bets.Count == 0)
         {
-            var chip = ChipStack.Values(game)[^1] / 10;
+            var values = ChipStack.Values(game);
             var bets = RouletteBets.All.Keys.ToArray();
             foreach (var bet in Random.Shared.GetItems(bets, 3))
-                table.Place(bet, Math.Max(chip, game.Low));
+                table.Place(bet, values[Random.Shared.Next((values.Count + 1) / 2)]);
         }
     }
 }

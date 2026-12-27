@@ -3,7 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { BETS, draw, settle } from "./roulette.js";
 
-const VERSION = 2;
+const VERSION = 3;
 const MAX_MESSAGE = 8192;
 const MAX_PER_SECOND = 10;
 const MAX_CONNECTED = 500;
@@ -11,7 +11,8 @@ const MAX_TABLES = 50;
 const SEATS = 8;
 const MAX_ASKS_PER_MINUTE = 5;
 const MAX_BET = 999_999_999;
-const START_CHIPS = 10_000;
+const START_CHIPS = { classic: 10_000, highroller: 1_000_000 };
+const LOWEST = { classic: 1, highroller: 10_000 }; // bets
 const REMEMBERED = 10;
 
 const MINUTE = 60_000;
@@ -58,7 +59,7 @@ export class Place extends DurableObject {
     this.speedup = Number(env.SPEEDUP) || 1; // only the tests set this
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
-      for (const [key, value] of await ctx.storage.list({ prefix: "table2:" })) this.tables.set(key.slice(7), value);
+      for (const [key, value] of await ctx.storage.list({ prefix: "table3:" })) this.tables.set(key.slice(7), value);
     });
   }
 
@@ -120,7 +121,7 @@ export class Place extends DurableObject {
 
   save(id, table) {
     this.tables.set(id, table);
-    this.ctx.storage.put(`table2:${id}`, table);
+    this.ctx.storage.put(`table3:${id}`, table);
   }
 
   // Saves a table and shows it to everyone who may see it. listed: something changed that people who can't watch see too
@@ -147,7 +148,7 @@ export class Place extends DurableObject {
     const seated = me.table === id, host = seated && me.player === table.host, watching = seated || table.visible;
     const forTheTwo = (byPlayer) => Object.fromEntries(Object.entries(byPlayer).filter(([player]) => host || (seated && player === me.player)));
     return {
-      type: "table", id, host: table.host, kind: table.kind, low: table.low, high: table.high, visible: table.visible,
+      type: "table", id, host: table.host, kind: table.kind, style: table.style, low: table.low, high: table.high, visible: table.visible,
       position: table.position, rotation: table.rotation, legs: table.legs, seated,
       phase: watching ? table.phase : "open", elapsed: watching ? Math.max(0, Math.round((Date.now() - table.since) * this.speedup)) : 0,
       result: watching ? table.result : null, last: watching ? table.last : [],
@@ -162,7 +163,7 @@ export class Place extends DurableObject {
   remove(id) {
     const table = this.tables.get(id);
     this.tables.delete(id);
-    this.ctx.storage.delete(`table2:${id}`);
+    this.ctx.storage.delete(`table3:${id}`);
     for (const player of Object.keys(table.asks)) this.unanswered(id, player);
     for (const [socket, me] of this.people()) {
       if (me.table === id) socket.serializeAttachment({ ...me, table: null });
@@ -174,7 +175,7 @@ export class Place extends DurableObject {
   // Gives a player a seat. The total from an earlier visit is still there.
   seat(id, table, player, key, sockets) {
     const taken = Object.values(table.players).map((p) => p.seat);
-    table.players[player] = { key, seat: [...Array(SEATS).keys()].find((n) => !taken.includes(n)), chips: START_CHIPS, bets: {}, count: 0, won: null, away: null };
+    table.players[player] = { key, seat: [...Array(SEATS).keys()].find((n) => !taken.includes(n)), chips: START_CHIPS[table.style], bets: {}, count: 0, won: null, away: null };
     this.sitDown(id, key, sockets);
   }
 
@@ -331,13 +332,13 @@ const actions = {
 
   open(socket, m, me) {
     const gil = m.kind === "gil";
-    need(isSpot(m) && isBool(m.visible) && (gil || m.kind === "chips"), "message");
-    need(!gil || (isWhole(m.low, 1, MAX_BET) && isWhole(m.high, m.low, MAX_BET)), "message");
+    need(isSpot(m) && isBool(m.visible) && (gil || m.kind === "chips") && Object.hasOwn(LOWEST, m.style), "message");
+    need(!gil || (isWhole(m.low, LOWEST[m.style], MAX_BET) && isWhole(m.high, m.low, MAX_BET)), "message");
     need(!this.hasSeat(me.player), "playing");
     need(this.tables.size < MAX_TABLES, "full");
     const [id, key] = [newId(), newId()];
     const table = {
-      host: me.player, key, kind: m.kind, low: gil ? m.low : 1, high: gil ? m.high : null, visible: m.visible,
+      host: me.player, key, kind: m.kind, style: m.style, low: gil ? m.low : LOWEST[m.style], high: gil ? m.high : null, visible: m.visible,
       position: m.position, rotation: m.rotation, legs: m.legs,
       phase: "open", since: Date.now(), result: null, last: [], away: null, players: {}, owed: {}, claims: {}, asks: {},
     };
@@ -428,7 +429,8 @@ const actions = {
     const player = table.players[me.player];
     need(isBets(m.bets) && Number.isSafeInteger(m.count), "message");
     need(table.phase === "open" || table.phase === "closing", "closed");
-    if (table.kind === "gil") need(total(m.bets) <= table.high && Object.values(m.bets).every((amount) => amount >= table.low), "limits");
+    need(Object.values(m.bets).every((amount) => amount >= table.low), "limits");
+    if (table.kind === "gil") need(total(m.bets) <= table.high, "limits");
     else need(total(m.bets) <= player.chips, "chips");
     [player.bets, player.count] = [m.bets, m.count];
     this.changed(id, table);

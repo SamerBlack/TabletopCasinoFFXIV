@@ -111,12 +111,12 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     // What the player does
 
     // low and high are only for gil
-    public void Open(Spot spot, bool gil = false, long low = 1, long high = 1, bool visible = true)
+    public void Open(Spot spot, bool gil = false, long low = 1, long high = 1, bool visible = true, bool highRoller = false)
     {
         if (!CanOpen)
             return;
         Notice = null;
-        link!.Send(new { type = "open", kind = gil ? "gil" : "chips", low, high, visible, position = Numbers(spot.Position), rotation = spot.Rotation, legs = Numbers(spot.Legs) });
+        link!.Send(new { type = "open", kind = gil ? "gil" : "chips", style = highRoller ? "highroller" : "classic", low, high, visible, position = Numbers(spot.Position), rotation = spot.Rotation, legs = Numbers(spot.Legs) });
     }
 
     public void Move(Spot spot)

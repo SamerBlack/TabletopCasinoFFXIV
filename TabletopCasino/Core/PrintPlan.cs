@@ -23,6 +23,10 @@ public static class PrintPlan
 
     public static readonly Vector4 Cloth = Parts(Pixels(RouletteLayout.Printed));
 
+    public static readonly (int Left, int Top, int Right, int Bottom) BannerPixels =
+        (Margin, 926, Margin + (int)((RouletteLayout.Banner.Right - RouletteLayout.Banner.Left) * PerYalm), 926 + (int)((RouletteLayout.Banner.Bottom - RouletteLayout.Banner.Top) * PerYalm));
+    public static readonly Vector4 Banner = Parts(BannerPixels);
+
     public static Vector4 Number(int number)
     {
         var (left, top) = NumberPixels(number);

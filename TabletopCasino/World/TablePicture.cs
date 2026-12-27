@@ -15,9 +15,10 @@ public static class TablePicture
 
     private static readonly Vector3 Ivory = new(246, 240, 222), Gold = new(232, 196, 120), Red = new(170, 18, 26), Black = new(16, 16, 19);
 
-    public static byte[] Make()
+    public static byte[] Make(bool highRoller)
     {
         var pixels = new byte[PrintPlan.Width * PrintPlan.Height * 4];
+        var letters = highRoller ? Gold : Ivory;
         foreach (var field in RouletteLayout.Fields)
         {
             var (left, top, right, bottom) = PrintPlan.Pixels(field.Area);
@@ -30,26 +31,46 @@ public static class TablePicture
             if (field.Text is "RED" or "BLACK")
             {
                 var size = half - new Vector2(20, 14);
-                Paint(pixels, x, y, half, p => Diamond(p, size) - 4, Ivory);
+                Paint(pixels, x, y, half, p => Diamond(p, size) - (highRoller ? 6 : 4), letters);
                 Paint(pixels, x, y, half, p => Diamond(p, size), color);
             }
             else if (field.Color != FieldColor.Cloth)
             {
                 var size = half - new Vector2(13, 17);
+                if (highRoller)
+                    Paint(pixels, x, y, half, p => Oval(p, size) - 5, Gold);
                 Paint(pixels, x, y, half, p => Oval(p, size), color);
                 Text(pixels, field.Text, x, y, (int)(size.X * 1.5f), 96, Ivory, false);
             }
             else if (field.Text == "2 to 1")
-                Text(pixels, field.Text, x, y, bottom - top - 30, 74, Ivory, true);
+                Text(pixels, field.Text, x, y, bottom - top - 30, 74, letters, true);
             else
-                Text(pixels, field.Text, x, y, right - left - 30, zero ? 110 : 80, Ivory, false);
+                Text(pixels, field.Text, x, y, right - left - 30, zero ? 110 : 80, letters, false);
         }
+        if (highRoller)
+            Banner(pixels);
         for (var number = 0; number < 37; number++)
         {
             var (left, top) = PrintPlan.NumberPixels(number);
             Text(pixels, $"{number}", left + PrintPlan.NumberWide / 2, top + PrintPlan.NumberHigh / 2, PrintPlan.NumberWide - 10, 62, Ivory, false);
         }
         return pixels;
+    }
+
+    // HIGH ROLLER between two lines that end in diamonds
+    private static void Banner(byte[] pixels)
+    {
+        var (left, top, right, bottom) = PrintPlan.BannerPixels;
+        var (x, y) = ((left + right) / 2, (top + bottom) / 2);
+        Text(pixels, "H I G H   R O L L E R", x, y, 780, 84, Gold, false);
+        foreach (var side in (ReadOnlySpan<int>)[-1, 1])
+        {
+            var line = new Vector2(150, 2);
+            foreach (var (away, up) in (ReadOnlySpan<(int, int)>)[(590, -7), (590, 7)])
+                Paint(pixels, x + side * away, y + up, line, p => Box(p, line, 0), Gold);
+            foreach (var (away, size) in (ReadOnlySpan<(int, int)>)[(432, 11), (590, 17), (752, 11)])
+                Paint(pixels, x + side * away, y, new Vector2(size), p => Diamond(p, new Vector2(size)), Gold);
+        }
     }
 
     // Shapes as the distance in pixels from their edge, less than 0 inside. p is measured from their middle.

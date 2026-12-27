@@ -6,10 +6,11 @@ using TabletopCasino.Core;
 
 public class ShapeTests
 {
-    public static IEnumerable<object[]> Shapes() => new (string, Func<Mesh>)[]
-    {
-        ("table", TableShapes.Table), ("leg", TableShapes.Leg), ("bowl", TableShapes.Bowl), ("rotor", TableShapes.Rotor), ("ball", TableShapes.Ball), ("shadow", TableShapes.Shadow), ("chip", () => TableShapes.PlayerChip(Vector4.One)),
-    }.Select(s => new object[] { s.Item1, s.Item2 });
+    public static IEnumerable<object[]> Shapes() => new (string, Func<Mesh>)[] { ("ball", TableShapes.Ball), ("shadow", TableShapes.Shadow) }.Concat(
+        new[] { TableLook.Classic, TableLook.HighRoller }.SelectMany(look => new (string, Func<Mesh>)[]
+        {
+            ("table", () => TableShapes.Table(look)), ("leg", () => TableShapes.Leg(look)), ("bowl", () => TableShapes.Bowl(look)), ("rotor", () => TableShapes.Rotor(look)), ("chip", () => TableShapes.PlayerChip(Vector4.One, look)),
+        })).Select(s => new object[] { s.Item1, s.Item2 });
 
     [Theory]
     [MemberData(nameof(Shapes))]
@@ -30,15 +31,15 @@ public class ShapeTests
     [Fact]
     public void Wheel_stands_on_the_table()
     {
-        Assert.True(TableShapes.Bowl().Vertices.Min(v => v.Position.Y) >= 0);
-        Assert.True(TableShapes.Rotor().Vertices.Min(v => v.Position.Y) > 0);
+        Assert.True(TableShapes.Bowl(TableLook.HighRoller).Vertices.Min(v => v.Position.Y) >= 0);
+        Assert.True(TableShapes.Rotor(TableLook.HighRoller).Vertices.Min(v => v.Position.Y) > 0);
     }
 
     // Also at the round corners
     [Fact]
     public void Legs_stay_under_the_table()
     {
-        var wide = TableShapes.Leg().Vertices.Max(v => new Vector2(v.Position.X, v.Position.Z).Length());
+        var wide = TableShapes.Leg(TableLook.Classic).Vertices.Concat(TableShapes.Leg(TableLook.HighRoller).Vertices).Max(v => new Vector2(v.Position.X, v.Position.Z).Length());
         foreach (var leg in TableShapes.Legs)
         {
             var past = Vector2.Max(new Vector2(MathF.Abs(leg.X), MathF.Abs(leg.Z)) - new Vector2(RouletteLayout.HalfLength, RouletteLayout.HalfWidth) + new Vector2(RouletteLayout.Rim + TableShapes.Corner), Vector2.Zero);
@@ -49,7 +50,7 @@ public class ShapeTests
     [Fact]
     public void A_long_leg_keeps_its_top()
     {
-        var top = TableShapes.Leg().Vertices.MaxBy(v => v.Position.Y).Position;
+        var top = TableShapes.Leg(TableLook.HighRoller).Vertices.MaxBy(v => v.Position.Y).Position;
         Assert.Equal(top.Y, Vector3.Transform(top, TableShapes.LongLeg(0.3f)).Y, 0.0001f);
         Assert.Equal(-0.3f, Vector3.Transform(Vector3.Zero, TableShapes.LongLeg(0.3f)).Y, 0.0001f);
     }

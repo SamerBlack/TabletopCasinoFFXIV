@@ -8,8 +8,8 @@ Changing anything here breaks people on older versions. Raise `VERSION` in `src/
 
 | Message | Meaning |
 |---|---|
-| `{type:"hello", version:2, player, watch}` | Must come first. `watch`: wants other people's tables. To change it, reconnect |
-| `{type:"open", kind, low, high, visible, position:[x,y,z], rotation, legs:[4 numbers]}` | Open a roulette table. `kind`: `gil`, where the host is the bank, or `chips` for practice, where the host plays too. `low`: the lowest bet, and `high`: the most one player may bet per round; left out for chips. `visible`: people who don't sit there can watch. `rotation` points to the players' side. `legs`: how much further down than usual each leg reaches, 0 to 1 |
+| `{type:"hello", version:3, player, watch}` | Must come first. `watch`: wants other people's tables. To change it, reconnect |
+| `{type:"open", kind, style, low, high, visible, position:[x,y,z], rotation, legs:[4 numbers]}` | Open a roulette table. `kind`: `gil`, where the host is the bank, or `chips` for practice, where the host plays too. `style`: `classic`, or `highroller`, which looks different, takes no bet under 10,000 and starts everyone with 1,000,000 play chips instead of 10,000. `low`: the lowest bet, and `high`: the most one player may bet per round; left out for chips. `visible`: people who don't sit there can watch. `rotation` points to the players' side. `legs`: how much further down than usual each leg reaches, 0 to 1 |
 | `{type:"sit", table, key}` | Take your seat again after reconnecting |
 | `{type:"join", table}` | Ask the host for a seat |
 | `{type:"answer", table, player, accept}` | Host only: answer such a request |
@@ -44,7 +44,7 @@ Names of bets: one to six numbers from low to high with `-` between them (`17`, 
 
 ### A table
 
-`id`, `host`, `kind`, `low`, `high`, `visible`, `position`, `rotation`, `legs`, `seated` (you are the host or a player), and:
+`id`, `host`, `kind`, `style`, `low`, `high`, `visible`, `position`, `rotation`, `legs`, `seated` (you are the host or a player), and:
 
 - `phase`, and `elapsed`, the milliseconds since it began:
 

@@ -28,10 +28,12 @@ public class ChipsAndTotalsTests
     [Fact]
     public void Chips_to_choose_from_fit_the_limits()
     {
-        Assert.Equal([100, 1000, 10_000], ChipStack.Values(Game()));
-        Assert.Equal([250, 1000], ChipStack.Values(Game(low: 250, high: 9999)));
+        Assert.Equal([100, 500, 1000, 5000, 10_000, 50_000], ChipStack.Values(Game()));
+        Assert.Equal([1000, 5000, 10_000, 25_000, 50_000, 100_000], ChipStack.Values(Game(low: 1000, high: 100_000)));
+        Assert.Equal([250, 500, 1000, 5000], ChipStack.Values(Game(low: 250, high: 9999)));
         Assert.Equal([5], ChipStack.Values(Game(low: 5, high: 5)));
-        Assert.Equal([1, 10, 100, 1000, 10_000], ChipStack.Values(Game(low: 1, high: 999_999_999)));
+        Assert.Equal((1, 100_000_000, 6), (ChipStack.Values(Game(low: 1, high: 999_999_999))[0], ChipStack.Values(Game(low: 1, high: 999_999_999))[^1], ChipStack.Values(Game(low: 1, high: 999_999_999)).Count));
+        Assert.Equal(ChipStack.PracticeHigh, ChipStack.Values(Game(gil: false, low: 10_000) with { HighRoller = true }));
         Assert.Equal(ChipStack.Practice, ChipStack.Values(Game(gil: false, low: 1)));
     }
 

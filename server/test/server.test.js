@@ -55,7 +55,7 @@ describe("tables", { concurrency: true }, () => {
 
   test("a table needs a real place", async () => {
     const p = await connect(server, newId());
-    for (const bad of [{ position: [1, 2] }, { position: [1, "2", 3] }, { position: [1, 2, 1e9] }, { rotation: null }, { legs: [0, 0, 0] }, { legs: [0, 0, 0, -1] }, { legs: [0, 0, 0, 2] }, { kind: "euro" }, { visible: 1 }, { kind: "gil" }, { kind: "gil", low: 0, high: 5 }, { kind: "gil", low: 10, high: 5 }, { kind: "gil", low: 1, high: 1e9 }])
+    for (const bad of [{ position: [1, 2] }, { position: [1, "2", 3] }, { position: [1, 2, 1e9] }, { rotation: null }, { legs: [0, 0, 0] }, { legs: [0, 0, 0, -1] }, { legs: [0, 0, 0, 2] }, { kind: "euro" }, { style: "neon" }, { kind: "gil", style: "highroller", low: 9999, high: 50000 }, { visible: 1 }, { kind: "gil" }, { kind: "gil", low: 0, high: 5 }, { kind: "gil", low: 10, high: 5 }, { kind: "gil", low: 1, high: 1e9 }])
       await p.no("open", { ...SPOT, ...CHIPS, ...bad }, "message");
   });
 
@@ -103,7 +103,7 @@ describe("rough treatment", { concurrency: true }, () => {
     p.raw("not json");
     assert.equal((await p.until("no")).reason, "message");
     await p.no("toString", {}, "message");
-    await p.no("hello", { version: 2, player: "Alice", watch: true }, "message");
+    await p.no("hello", { version: 3, player: "Alice", watch: true }, "message");
   });
 
   test("old versions are told so", async () => {
