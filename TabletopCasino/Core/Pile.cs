@@ -7,7 +7,9 @@ namespace TabletopCasino.Core;
 // The chips there are, and chips on one spot: how many of each value, in the order of Values. The server uses the same order.
 public static class Pile
 {
-    public static readonly long[] Values = [1000, 5000, 25_000, 50_000, 100_000, 1_000_000];
+    public static readonly long[] Values = [1000, 5000, 25_000, 50_000, 100_000, 1_000_000, 10_000_000, 50_000_000, 100_000_000];
+    public const int FirstPlaque = 6; // from here on they are plaques, only for high rollers
+    public const long MostOnSpot = 1_000_000_000_000; // the server's limit
 
     public static long Amount(int[] chips) => chips.Select((count, i) => count * Values[i]).Sum();
     public static long Amount(IEnumerable<int[]> piles) => piles.Sum(Amount);

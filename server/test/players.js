@@ -4,8 +4,8 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { VALUES } from "../src/roulette.js";
 
-// An amount as chips, in as few as possible
-export const pile = (amount) => VALUES.map((_, i) => i).reverse().reduce((chips, i) => { chips[i] = Math.floor(amount / VALUES[i]); amount %= VALUES[i]; return chips; }, [0, 0, 0, 0, 0, 0]);
+// An amount as chips, in as few as possible. Without the plaques, which only high rollers can use
+export const pile = (amount) => [5, 4, 3, 2, 1, 0].reduce((chips, i) => { chips[i] = Math.floor(amount / VALUES[i]); amount %= VALUES[i]; return chips; }, VALUES.map(() => 0));
 export const piles = (bets) => Object.fromEntries(Object.entries(bets).map(([name, amount]) => [name, pile(amount)]));
 
 export const newId = () => randomBytes(16).toString("base64url");
@@ -52,7 +52,7 @@ export async function connect(server, place, options = {}) {
     close: () => { socket.close(); return closed; },
   };
   if (options.hello !== false) {
-    me.send("hello", { version: 4, player: me.id, watch: options.watch ?? true });
+    me.send("hello", { version: 5, player: me.id, watch: options.watch ?? true });
     await me.until("welcome");
   }
   return me;

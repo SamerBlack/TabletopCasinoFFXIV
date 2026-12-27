@@ -34,11 +34,12 @@ public sealed record RouletteGame(
     bool HighRoller = false) // the other design, without the small chips
 {
     public const int Seats = 8;
-    public const long StartChips = 100_000_000; // play chips to begin with, only to say it in the window
+    public long StartChips => HighRoller ? HighRollerChips : ClassicChips;
+    public const long ClassicChips = 100_000_000, HighRollerChips = 1_000_000_000; // play chips to begin with, only to say it in the window
     public const long NoLimit = 999_999_999; // for High: as much as a character can carry
 
-    // The chips that can be the smallest at a table
-    public static IReadOnlyList<long> Lows(bool highRoller) => highRoller ? Pile.Values[2..] : Pile.Values;
+    // The chips of a design. Each can be the smallest at a table.
+    public static IReadOnlyList<long> Lows(bool highRoller) => highRoller ? Pile.Values[2..] : Pile.Values[..Pile.FirstPlaque];
 
     private const double LongAgo = 1000; // the wheel stands still
 

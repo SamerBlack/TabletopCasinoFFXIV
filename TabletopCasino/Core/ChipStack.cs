@@ -52,5 +52,5 @@ public readonly record struct ChipStack(float X, float Z, int[] Chips, int Color
     }
 
     // The chips to choose from at a table
-    public static IReadOnlyList<long> Values(RouletteGame game) => [.. Pile.Values.Where(v => v >= game.Low && v <= game.High)];
+    public static IReadOnlyList<long> Values(RouletteGame game) => [.. RouletteGame.Lows(game.HighRoller).Where(v => v >= game.Low && v <= game.High)];
 }

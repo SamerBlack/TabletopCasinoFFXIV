@@ -3,7 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { BETS, VALUES, draw, settle, worth } from "./roulette.js";
 
-const VERSION = 4;
+const VERSION = 5;
 const MAX_MESSAGE = 16384;
 const MAX_PER_SECOND = 10;
 const MAX_CONNECTED = 500;
@@ -11,8 +11,9 @@ const MAX_TABLES = 50;
 const SEATS = 8;
 const MAX_ASKS_PER_MINUTE = 5;
 const MAX_BET = 999_999_999; // as much gil as a character can carry
-const START_CHIPS = 100_000_000; // to practice with, so nobody runs out soon
-const LOWEST = { classic: 1000, highroller: 25_000 }; // chips
+const MOST_ON_SPOT = 1_000_000_000_000; // play chips can win more than any character carries. Far below where numbers lose digits
+const START_CHIPS = { classic: 100_000_000, highroller: 1_000_000_000 }; // to practice with, so nobody runs out soon
+const LOWEST = { classic: 1000, highroller: 25_000 }, HIGHEST = { classic: 1_000_000, highroller: 100_000_000 }; // chips
 const REMEMBERED = 10;
 
 const MINUTE = 60_000;
@@ -32,8 +33,8 @@ const isNumber = (value) => Number.isFinite(value) && Math.abs(value) <= 100_000
 const isBool = (value) => typeof value === "boolean";
 const isSpot = (m) => Array.isArray(m.position) && m.position.length === 3 && m.position.every(isNumber) && isNumber(m.rotation)
   && Array.isArray(m.legs) && m.legs.length === 4 && m.legs.every((l) => isNumber(l) && l >= 0 && l <= 1);
-const isPile = (chips) => Array.isArray(chips) && chips.length === VALUES.length && chips.every((count) => isWhole(count, 0, MAX_BET))
-  && worth(chips) > 0 && worth(chips) <= MAX_BET;
+const isPile = (chips) => Array.isArray(chips) && chips.length === VALUES.length && chips.every((count) => isWhole(count, 0, MOST_ON_SPOT))
+  && worth(chips) > 0 && worth(chips) <= MOST_ON_SPOT;
 const isBets = (bets) => bets !== null && typeof bets === "object" && !Array.isArray(bets)
   && Object.entries(bets).every(([name, chips]) => BETS.has(name) && isPile(chips));
 const amounts = (bets) => Object.fromEntries(Object.entries(bets).map(([name, chips]) => [name, worth(chips)]));
@@ -62,7 +63,7 @@ export class Place extends DurableObject {
     this.speedup = Number(env.SPEEDUP) || 1; // only the tests set this
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
-      for (const [key, value] of await ctx.storage.list({ prefix: "table4:" })) this.tables.set(key.slice(7), value);
+      for (const [key, value] of await ctx.storage.list({ prefix: "table5:" })) this.tables.set(key.slice(7), value);
     });
   }
 
@@ -124,7 +125,7 @@ export class Place extends DurableObject {
 
   save(id, table) {
     this.tables.set(id, table);
-    this.ctx.storage.put(`table4:${id}`, table);
+    this.ctx.storage.put(`table5:${id}`, table);
   }
 
   // Saves a table and shows it to everyone who may see it. listed: something changed that people who can't watch see too
@@ -166,7 +167,7 @@ export class Place extends DurableObject {
   remove(id) {
     const table = this.tables.get(id);
     this.tables.delete(id);
-    this.ctx.storage.delete(`table4:${id}`);
+    this.ctx.storage.delete(`table5:${id}`);
     for (const player of Object.keys(table.asks)) this.unanswered(id, player);
     for (const [socket, me] of this.people()) {
       if (me.table === id) socket.serializeAttachment({ ...me, table: null });
@@ -178,7 +179,7 @@ export class Place extends DurableObject {
   // Gives a player a seat. The total from an earlier visit is still there.
   seat(id, table, player, key, sockets) {
     const taken = Object.values(table.players).map((p) => p.seat);
-    table.players[player] = { key, seat: [...Array(SEATS).keys()].find((n) => !taken.includes(n)), chips: START_CHIPS, bets: {}, count: 0, won: null, away: null };
+    table.players[player] = { key, seat: [...Array(SEATS).keys()].find((n) => !taken.includes(n)), chips: START_CHIPS[table.style], bets: {}, count: 0, won: null, away: null };
     this.sitDown(id, key, sockets);
   }
 
@@ -336,7 +337,7 @@ const actions = {
   open(socket, m, me) {
     const gil = m.kind === "gil";
     need(isSpot(m) && isBool(m.visible) && (gil || m.kind === "chips") && Object.hasOwn(LOWEST, m.style), "message");
-    need(!gil || (VALUES.includes(m.low) && m.low >= LOWEST[m.style] && isWhole(m.high, m.low, MAX_BET)), "message");
+    need(!gil || (VALUES.includes(m.low) && m.low >= LOWEST[m.style] && m.low <= HIGHEST[m.style] && isWhole(m.high, m.low, MAX_BET)), "message");
     need(!this.hasSeat(me.player), "playing");
     need(this.tables.size < MAX_TABLES, "full");
     const [id, key] = [newId(), newId()];
@@ -432,7 +433,7 @@ const actions = {
     const player = table.players[me.player];
     need(isBets(m.bets) && Number.isSafeInteger(m.count), "message");
     need(table.phase === "open" || table.phase === "closing", "closed");
-    need(Object.values(m.bets).every((chips) => chips.every((count, i) => count === 0 || VALUES[i] >= table.low)), "limits");
+    need(Object.values(m.bets).every((chips) => chips.every((count, i) => count === 0 || (VALUES[i] >= table.low && VALUES[i] <= HIGHEST[table.style]))), "limits");
     if (table.kind === "gil") need(total(m.bets) <= table.high, "limits");
     else need(total(m.bets) <= player.chips, "chips");
     [player.bets, player.count] = [m.bets, m.count];

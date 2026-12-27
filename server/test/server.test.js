@@ -35,18 +35,18 @@ describe("tables", { concurrency: true }, () => {
     const p = await newTable(server);
     await p.bet({ 17: 1000, red: 50000 });
     const [me] = (await p.bet({ "17-20": 27000 })).players;
-    assert.deepEqual([me.bets, me.chips], [{ "17-20": [2, 0, 1, 0, 0, 0] }, 100_000_000]);
+    assert.deepEqual([me.bets, me.chips], [{ "17-20": [2, 0, 1, 0, 0, 0, 0, 0, 0] }, 100_000_000]);
     assert.deepEqual((await p.bet({})).players[0].bets, {});
-    assert.deepEqual((await p.bet({ red: 100_000_000 })).players[0].bets, { red: [0, 0, 0, 0, 0, 100] });
+    assert.deepEqual((await p.bet({ red: 100_000_000 })).players[0].bets, { red: [0, 0, 0, 0, 0, 100, 0, 0, 0] });
     // Everybody sees the chips that were laid down, not just what they are worth
-    p.send("bet", { table: p.table, count: 50, bets: { red: [300, 0, 0, 0, 0, 0] } });
-    assert.deepEqual((await p.until("table", (m) => m.players[0].count === 50)).players[0].bets, { red: [300, 0, 0, 0, 0, 0] });
+    p.send("bet", { table: p.table, count: 50, bets: { red: [300, 0, 0, 0, 0, 0, 0, 0, 0] } });
+    assert.deepEqual((await p.until("table", (m) => m.players[0].count === 50)).players[0].bets, { red: [300, 0, 0, 0, 0, 0, 0, 0, 0] });
   });
 
   test("bets that make no sense are refused, and the good ones stay", async () => {
     const p = await newTable(server);
     await p.bet({ 17: 1000 });
-    for (const bets of [null, 5, [], [10], { 37: pile(1000) }, { "3-4": pile(1000) }, { __proto__x: pile(1000) }, { constructor: pile(1000) }, { 17: 1000 }, { 17: pile(0) }, { 17: [-5, 2, 0, 0, 0, 0] }, { 17: [1.5, 0, 0, 0, 0, 0] }, { 17: ["1", 0, 0, 0, 0, 0] }, { 17: [1, 0, 0, 0, 0] }, { 17: null }, { 17: [0, 0, 0, 0, 0, 1000] }])
+    for (const bets of [null, 5, [], [10], { 37: pile(1000) }, { "3-4": pile(1000) }, { __proto__x: pile(1000) }, { constructor: pile(1000) }, { 17: 1000 }, { 17: pile(0) }, { 17: [-5, 2, 0, 0, 0, 0, 0, 0, 0] }, { 17: [1.5, 0, 0, 0, 0, 0, 0, 0, 0] }, { 17: ["1", 0, 0, 0, 0, 0, 0, 0, 0] }, { 17: [1, 0, 0, 0, 0, 0] }, { 17: null }, { 17: [0, 0, 0, 0, 0, 0, 0, 0, 10_001] }])
       await p.no("bet", { table: p.table, count: 9, bets }, "message");
     await p.no("bet", { table: p.table, count: "x", bets: {} }, "message");
     await p.no("bet", { table: p.table, count: 9, bets: piles({ 17: 100_001_000 }) }, "chips");
@@ -106,7 +106,7 @@ describe("rough treatment", { concurrency: true }, () => {
     p.raw("not json");
     assert.equal((await p.until("no")).reason, "message");
     await p.no("toString", {}, "message");
-    await p.no("hello", { version: 4, player: "Alice", watch: true }, "message");
+    await p.no("hello", { version: 5, player: "Alice", watch: true }, "message");
   });
 
   test("old versions are told so", async () => {

@@ -79,9 +79,11 @@ public class RouletteBetsTests
     [Fact]
     public void Chips_add_up()
     {
-        Assert.Equal([2, 0, 0, 0, 1, 3], Pile.Of(3_102_000));
+        Assert.Equal([2, 0, 0, 0, 1, 3, 0, 0, 0], Pile.Of(3_102_000));
+        Assert.Equal([0, 0, 0, 0, 0, 1, 1, 1, 4], Pile.Of(461_000_000));
+        Assert.Equal((1_000_000, 25_000, 100_000_000), (RouletteGame.Lows(false)[^1], RouletteGame.Lows(true)[0], RouletteGame.Lows(true)[^1])); // plaques are for high rollers
         Assert.Equal(3_102_000, Pile.Amount(Pile.Of(3_102_000)));
-        Assert.Equal([1, 1, 0, 0, 0, 0], Pile.Add(Pile.Of(5000), Pile.Of(1000)));
-        Assert.Equal(["1K", "5K", "25K", "50K", "100K", "1M", "1.5M", "126K"], Pile.Values.Append(1_500_000).Append(126_900).Select(Pile.Short));
+        Assert.Equal([1, 1, 0, 0, 0, 0, 0, 0, 0], Pile.Add(Pile.Of(5000), Pile.Of(1000)));
+        Assert.Equal(["1K", "5K", "25K", "50K", "100K", "1M", "10M", "50M", "100M", "1.5M", "126K"], Pile.Values.Append(1_500_000).Append(126_900).Select(Pile.Short));
     }
 }

@@ -24,7 +24,7 @@ The last two can run at the same time. The server, after `npm install` in `serve
 npm test
 npm run test:plugin   # the add-on against a real server, after dotnet build tests
 ```
- The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `chip.bmp`, `values.bmp`, `bank.bmp` and `million.bmp` (chips up close), `side.bmp` (panels and legs), `tables.bmp`, `royal*.bmp` (the high roller table), `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
+ The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `chip.bmp`, `values.bmp`, `bank.bmp` and `million.bmp` (chips up close), `side.bmp` (panels and legs), `tables.bmp`, `royal*.bmp` (the high roller table), `plaque.bmp` and `plaques.bmp`, `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
 
 Windows and anything that reads the game can only be tested in game, by the user.
 
@@ -45,6 +45,7 @@ Windows and anything that reads the game can only be tested in game, by the user
 - `owed` is seen from the host: more than 0 means the host owes the player. `Unpaid.Amount` is seen from this player.
 - Ids can be made up by anyone, so requests from characters who aren't in sight are never shown.
 - A bet is how many chips of each value, not an amount, so everyone sees the chips as they were laid down. `Pile.Values`, `VALUES` in `server/src/roulette.js` and `TableShapes.ChipColors` must have the same order.
+- From `Pile.FirstPlaque` on (10M, 50M, 100M) the chips are plaques. Only the high roller table takes them, `HIGHEST` on the server. They are as high as chips, so both can stand on each other.
 - A chip's color is its value. Whose it is, the disc under it says.
 - Bets have no limit, but `ChipStack.Highest` and `MostOnTable` limit what is drawn, so nobody can freeze other people's games.
 - Practice guests only work with the server on this PC (`ServerAddress.IsThisPc`).

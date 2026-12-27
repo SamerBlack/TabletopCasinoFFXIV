@@ -172,7 +172,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     // chip: its value
     public void Place(string bet, long chip)
     {
-        if (!CanBet || !Pile.Values.Contains(chip) || chip < Game!.Low || chip > Free)
+        if (!CanBet || !ChipStack.Values(Game!).Contains(chip) || chip > Free || Pile.Amount(Bets.GetValueOrDefault(bet) ?? []) + chip > Pile.MostOnSpot)
             return;
         Change(new Dictionary<string, int[]>(Bets) { [bet] = Pile.Add(Bets.GetValueOrDefault(bet), Pile.Of(chip)) });
     }

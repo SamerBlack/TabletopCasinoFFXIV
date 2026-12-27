@@ -202,11 +202,18 @@ describe("joining", { concurrency: true }, () => {
 describe("high rollers", { concurrency: true }, () => {
   test("no small chips, not even many of them", async () => {
     const host = await newTable(server, newId(), { ...CHIPS, style: "highroller" });
-    await host.no("bet", { table: host.table, count: 1, bets: { red: [0, 100, 0, 0, 0, 0] } }, "limits");
+    await host.no("bet", { table: host.table, count: 1, bets: { red: [0, 100, 0, 0, 0, 0, 0, 0, 0] } }, "limits");
     await host.bet({ red: 1_000_000 });
     const { open } = await spin(host);
     assert.deepEqual([open.style, open.low], ["highroller", 25_000]);
-    assert.ok([99_000_000, 101_000_000].includes(open.players[0].chips));
+    // Plaques, which the classic table refuses
+    const plaques = { red: [0, 0, 0, 0, 0, 0, 2, 1, 9] };
+    host.send("bet", { table: host.table, count: 2, bets: plaques });
+    assert.deepEqual((await host.until("table", (m) => m.players[0].count === 2)).players[0].bets, plaques);
+    const plain = await newTable(server, newId(), CHIPS);
+    await plain.no("bet", { table: plain.table, count: 1, bets: { red: [0, 0, 0, 0, 0, 0, 1, 0, 0] } }, "limits");
+    await (await connect(server, newId())).no("open", { ...GIL, ...SPOT, low: 10_000_000, high: 999_999_999 }, "message");
+    assert.ok([999_000_000, 1_001_000_000].includes(open.players[0].chips));
     await newTable(server, newId(), { ...GIL, style: "highroller", low: 25_000, high: 999_999_999 });
   });
 });

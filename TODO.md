@@ -4,6 +4,14 @@
 - [x] `/casino` opens the window, and isn't taken by another add-on
 - [ ] Switching the add-on off and on again in `/xlplugins` gives no error
 
+## Test in game: plaques at the high roller table
+- [ ] Seven to choose from: 25K, 50K, 100K and 1M chips, then plaques for 10M (emerald), 50M (ruby) and 100M (mother-of-pearl with a diamond in each corner)
+- [ ] They fit in a row in the window, and their values are easy to read
+- [ ] On the 3D table they glitter when the camera moves, stand straight on each other, and chips stand on top of them
+- [ ] The colored disc under a plaque still shows whose it is
+- [ ] With play chips everyone starts with 1,000,000,000 at this table, and still with 100,000,000 at the normal one
+- [ ] The normal table has no plaques
+
 ## Test in game: the premium look
 - [ ] Chips: striped edge with thin gold strips, and on top a card suit between the stripes, a ring of pearls and the value. The 50K chip is all gold, the 1M chip is black with gold letters
 - [ ] The window's chips have the same dark middle with a gold ring, and their values are easy to read
@@ -24,7 +32,7 @@
 ## Test in game: high roller table and sounds
 - [ ] **High roller table**: blue velvet, black and gold, cream padded edge, and **HIGH ROLLER** in gold on the cloth
 - [ ] It looks right by day, at night and indoors, and the velvet and padding don't flicker when the camera moves
-- [ ] Its chips are 25K, 50K, 100K and 1M. With play chips everyone starts with 100,000,000
+- [ ] No chips under 25K
 - [ ] Practice guests also open a high roller table when that is chosen
 - [ ] Choosing a chip, putting it on cloth, putting it on another chip and taking it back all sound different
 - [ ] Repeat each chip action over several rounds. The same recording should never play twice in a row for that action, even with other actions between.

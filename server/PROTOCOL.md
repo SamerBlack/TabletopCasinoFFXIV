@@ -9,14 +9,14 @@ Changing anything here breaks people on older versions. Raise `VERSION` in `src/
 | Message | Meaning |
 |---|---|
 | `{type:"hello", version:4, player, watch}` | Must come first. `watch`: wants other people's tables. To change it, reconnect |
-| `{type:"open", kind, style, low, high, visible, position:[x,y,z], rotation, legs:[4 numbers]}` | Open a roulette table. `kind`: `gil`, where the host is the bank, or `chips` for practice, where the host plays too. `style`: `classic`, or `highroller`, which looks different, takes no chips under 25,000. `low`: the smallest chip that is taken, one of the values below, and `high`: the most one player may bet per round, 999,999,999 for no limit; both left out for play chips. `visible`: people who don't sit there can watch. `rotation` points to the players' side. `legs`: how much further down than usual each leg reaches, 0 to 1 |
+| `{type:"open", kind, style, low, high, visible, position:[x,y,z], rotation, legs:[4 numbers]}` | Open a roulette table. `kind`: `gil`, where the host is the bank, or `chips` for practice, where the host plays too. `style`: `classic`, or `highroller`, which looks different, takes no chips under 25,000, and is the only one that takes those above 1,000,000. `low`: the smallest chip that is taken, one of the values below, and `high`: the most one player may bet per round, 999,999,999 for no limit; both left out for play chips. `visible`: people who don't sit there can watch. `rotation` points to the players' side. `legs`: how much further down than usual each leg reaches, 0 to 1 |
 | `{type:"sit", table, key}` | Take your seat again after reconnecting |
 | `{type:"join", table}` | Ask the host for a seat |
 | `{type:"answer", table, player, accept}` | Host only: answer such a request |
 | `{type:"leave", table}` | Give up your seat. Not the host |
 | `{type:"remove", table, player}` | Host only: take away someone's seat |
 | `{type:"move", table, position, rotation, legs}` | Host only |
-| `{type:"bet", table, count, bets:{name:[6 counts]}}` | All your bets for this round, instead of the ones before. `count` is any whole number and comes back in the table, so you know which bets it has |
+| `{type:"bet", table, count, bets:{name:[9 counts]}}` | All your bets for this round, instead of the ones before. `count` is any whole number and comes back in the table, so you know which bets it has |
 | `{type:"spin", table}` | Host only |
 | `{type:"paid", table, player, amount}` | This much of the total between the host and `player` was paid. Sent by either of the two; `player` is never the host |
 | `{type:"confirm", table, player, amount, yes}` | Answer the other one's `paid`, or take back your own with `yes:false`. `amount` must be the same |
@@ -26,7 +26,7 @@ Changing anything here breaks people on older versions. Raise `VERSION` in `src/
 
 The text `ping` is answered with `pong`.
 
-Chips are worth 1,000, 5,000, 25,000, 50,000, 100,000 and 1,000,000. A bet is how many of each, in that order: `[2,0,0,0,1,0]` is 102,000. So everyone sees the chips as they were laid down.
+Chips are worth 1,000, 5,000, 25,000, 50,000, 100,000, 1,000,000, 10,000,000, 50,000,000 and 100,000,000. A bet is how many of each, in that order: `[2,0,0,0,1,0,0,0,0]` is 102,000. So everyone sees the chips as they were laid down.
 
 Names of bets: one to six numbers from low to high with `-` between them (`17`, `17-20`, `0-1-2-3`), or `low`, `high`, `even`, `odd`, `red`, `black`, `dozen1` to `dozen3`, `column1` to `column3` (`column1` has the 1).
 

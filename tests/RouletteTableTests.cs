@@ -97,7 +97,7 @@ public sealed class RouletteTableTests : IDisposable
         table.Place("17-20", 1000);
         table.Place("red", 25_000);
         await Until(() => Has(("17-20", 2000), ("red", 25_000)), "bets arrive");
-        Assert.Equal([2, 0, 0, 0, 0, 0], table.Me!.Bets["17-20"]);
+        Assert.Equal([2, 0, 0, 0, 0, 0, 0, 0, 0], table.Me!.Bets["17-20"]);
         table.Undo();
         await Until(() => Has(("17-20", 2000)), "one less");
         table.Clear();
@@ -111,7 +111,7 @@ public sealed class RouletteTableTests : IDisposable
         for (var i = 0; i < 300; i++) // as high as one likes
             table.Place("17-20", 1000);
         await Until(() => Has(("17-20", 302_000), ("red", 99_000_000)), "towers");
-        Assert.Equal([302, 0, 0, 0, 0, 0], table.Me!.Bets["17-20"]);
+        Assert.Equal([302, 0, 0, 0, 0, 0, 0, 0, 0], table.Me!.Bets["17-20"]);
     }
 
     // Window and server must mean the same by every name

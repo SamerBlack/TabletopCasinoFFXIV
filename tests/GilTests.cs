@@ -16,15 +16,15 @@ public class ChipsAndTotalsTests
     [Fact]
     public void Chips_of_several_players_stand_on_each_other()
     {
-        var game = Game(players: [Player("a", 3, ("17", [300, 0, 0, 0, 0, 0]), ("red", Pile.Of(1000))), Player("b", 1, ("17", [0, 0, 2, 0, 0, 1])), Player("me", 0, ("17", Pile.Of(1000)))]);
-        var stacks = ChipStack.Of(game, "me", new Dictionary<string, int[]> { ["17"] = [0, 7, 0, 0, 0, 0] });
+        var game = Game(players: [Player("a", 3, ("17", [300, 0, 0, 0, 0, 0, 0, 0, 0]), ("red", Pile.Of(1000))), Player("b", 1, ("17", [0, 0, 2, 0, 0, 1, 0, 0, 0])), Player("me", 0, ("17", Pile.Of(1000)))]);
+        var stacks = ChipStack.Of(game, "me", new Dictionary<string, int[]> { ["17"] = [0, 7, 0, 0, 0, 0, 0, 0, 0] });
         Assert.Equal([(3, 300, 0, 0), (1, 3, 300, 1), (0, 7, 303, 2)], stacks.Where(s => s.X == RouletteBets.All["17"].X).Select(s => (s.Color, s.Count, s.Below, s.Nth)));
         Assert.Equal(35_000, stacks.Single(s => s.Color == 0).Amount); // the newest bets, not the server's
         Assert.Equal((3, 0), stacks.Where(s => s.X == RouletteBets.All["red"].X).Select(s => (s.Color, s.Below)).Single());
-        var crowded = Game(players: Enumerable.Range(0, 8).Select(i => Player($"{i}", i, ("17", [900_000, 0, 0, 0, 0, 90]))).ToArray());
+        var crowded = Game(players: Enumerable.Range(0, 8).Select(i => Player($"{i}", i, ("17", [900_000, 0, 0, 0, 0, 90, 0, 0, 0]))).ToArray());
         var drawn = ChipStack.Of(crowded, "", new Dictionary<string, int[]>());
         Assert.Equal((ChipStack.Highest, 90, 990_000_000L), (drawn.Sum(s => s.Count), drawn[7].Chips[5], drawn[7].Amount));
-        var everywhere = Game(players: [new("a", 0, RouletteBets.All.Keys.ToDictionary(b => b, _ => new[] { 5000, 0, 0, 0, 0, 0 }), 0, null)]);
+        var everywhere = Game(players: [new("a", 0, RouletteBets.All.Keys.ToDictionary(b => b, _ => new[] { 5000, 0, 0, 0, 0, 0, 0, 0, 0 }), 0, null)]);
         Assert.InRange(ChipStack.Of(everywhere, "", new Dictionary<string, int[]>()).Sum(s => s.Count), 157, ChipStack.MostOnTable);
     }
 
@@ -33,7 +33,7 @@ public class ChipsAndTotalsTests
     {
         Assert.Equal([1000, 5000, 25_000, 50_000, 100_000, 1_000_000], ChipStack.Values(Game()));
         Assert.Equal([5000, 25_000, 50_000], ChipStack.Values(Game(low: 5000, high: 50_000)));
-        Assert.Equal([25_000, 50_000, 100_000, 1_000_000], RouletteGame.Lows(true));
+        Assert.Equal([25_000, 50_000, 100_000, 1_000_000, 10_000_000, 50_000_000, 100_000_000], RouletteGame.Lows(true));
         Assert.Equal(RouletteGame.Lows(false), ChipStack.Values(Game()));
     }
 

@@ -141,7 +141,7 @@ public sealed class MainWindow : Window
             ImGui.TextColored(Warning, Trust);
         }
         else
-            ImGui.TextWrapped($"For practice. Everyone starts with {Money(RouletteGame.StartChips)} in chips, you play too, and nobody owes anything.");
+            ImGui.TextWrapped($"For practice. Everyone starts with {Money(roller ? RouletteGame.HighRollerChips : RouletteGame.ClassicChips)} in chips, you play too, and nobody owes anything.");
         if (roller)
             ImGui.TextWrapped("Midnight blue velvet, black lacquer and gold. The smallest chip is 25,000.");
         var watch = configuration.OthersCanWatch;
@@ -367,7 +367,7 @@ public sealed class MainWindow : Window
         ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
         ImGui.TextUnformatted($"On the table: {Money(table.OnTable)}{(game.High == RouletteGame.NoLimit ? "" : $"     {(game.Gil ? "You can still bet" : "Chips left")}: {Money(table.Free)}")}");
         if (!game.Gil && table.Ready && table.OnTable == 0 && table.Free < game.Low)
-            ImGui.TextColored(Warning, $"You are out of chips. {(table.IsHost ? "Close the table and open a new one" : "Leave and ask for a seat again")} to get {Money(RouletteGame.StartChips)} again.");
+            ImGui.TextColored(Warning, $"You are out of chips. {(table.IsHost ? "Close the table and open a new one" : "Leave and ask for a seat again")} to get {Money(game.StartChips)} again.");
     }
 
     private void DrawRequest(RouletteTable table, string player)

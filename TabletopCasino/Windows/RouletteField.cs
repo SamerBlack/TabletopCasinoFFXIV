@@ -61,8 +61,18 @@ public static class RouletteField
         {
             // Several players on one spot: next to each other, a little overlapping
             var middle = At(x, z) + new Vector2(nth, -nth) * radius * 0.5f;
-            list.AddCircleFilled(middle, radius * 1.22f, ImGui.ColorConvertFloat4ToU32(Paint(owner) with { W = opacity }), 24);
-            list.AddCircle(middle, radius * 1.22f, Ivory, 24, thick);
+            var paint = ImGui.ColorConvertFloat4ToU32(Paint(owner) with { W = opacity });
+            if (value >= Pile.FirstPlaque)
+            {
+                var half = PlaqueHalf * radius + new Vector2(radius * 0.22f);
+                list.AddRectFilled(middle - half, middle + half, paint, radius * 0.35f);
+                list.AddRect(middle - half, middle + half, Ivory, radius * 0.35f, ImDrawFlags.None, thick);
+            }
+            else
+            {
+                list.AddCircleFilled(middle, radius * 1.22f, paint, 24);
+                list.AddCircle(middle, radius * 1.22f, Ivory, 24, thick);
+            }
             Chip(list, middle, radius, value, Pile.Short(amount), opacity);
         }
         foreach (var stack in stacks)
@@ -77,9 +87,35 @@ public static class RouletteField
 
     public static Vector4 Paint(int seat) => TableShapes.PlayerColors[seat % TableShapes.PlayerColors.Length];
 
+    private static readonly Vector2 PlaqueHalf = new(1.42f, 0.95f); // when a chip's radius is 1
+
+    // One plaque as seen from above: gold, jewel, and a dark oval with the value
+    private static void Plaque(ImDrawListPtr list, Vector2 middle, float radius, int value, string text, float opacity)
+    {
+        uint Faded(Vector4 color) => ImGui.ColorConvertFloat4ToU32(color with { W = opacity });
+        var (half, jewel, gold) = (PlaqueHalf * radius, TableShapes.ChipColors[value], Faded(TableShapes.Rgb(0xe8c478)));
+        var (face, inner) = (half - new Vector2(radius * 0.13f), half - new Vector2(radius * 0.22f));
+        list.AddRectFilled(middle - half, middle + half, gold, radius * 0.28f);
+        list.AddRectFilledMultiColor(middle - face, middle + face, Faded(jewel * 1.15f), Faded(jewel * 0.8f), Faded(jewel * 0.55f), Faded(jewel * 0.9f));
+        list.AddRect(middle - inner, middle + inner, gold, 0, ImDrawFlags.None, MathF.Max(1, radius * 0.04f));
+        var oval = new Vector2(1.06f, 0.66f) * radius;
+        for (var i = 0; i < 32; i++)
+            list.PathLineTo(middle + oval * new Vector2(MathF.Cos(MathF.Tau * i / 32), MathF.Sin(MathF.Tau * i / 32)));
+        list.PathFillConvex(Faded(TableShapes.Rgb(value == Pile.Values.Length - 1 ? 0x100f14 : value == Pile.FirstPlaque ? 0x032619 : 0x300410)));
+        for (var i = 0; i < 32; i++)
+            list.PathLineTo(middle + oval * new Vector2(MathF.Cos(MathF.Tau * i / 32), MathF.Sin(MathF.Tau * i / 32)));
+        list.PathStroke(gold, ImDrawFlags.Closed, MathF.Max(1, radius * 0.06f));
+        Text(list, middle, radius * (text.Length switch { <= 3 => 0.92f, 4 => 0.74f, _ => 0.6f }), gold, text);
+    }
+
     // One chip as seen from above. value: which of Pile.Values
     private static void Chip(ImDrawListPtr list, Vector2 middle, float radius, int value, string text, float opacity)
     {
+        if (value >= Pile.FirstPlaque)
+        {
+            Plaque(list, middle, radius, value, text, opacity);
+            return;
+        }
         uint Faded(Vector4 color) => ImGui.ColorConvertFloat4ToU32(color with { W = opacity });
         var gold = value == TableShapes.GoldChip;
         var (color, marks) = (Faded(TableShapes.ChipColors[value]), Faded(TableShapes.Rgb(0xf6f0de)));
@@ -98,11 +134,14 @@ public static class RouletteField
     // A chip to choose. True when it is clicked.
     public static bool ChipButton(float size, long value, bool chosen, bool enough)
     {
+        var plaque = Array.IndexOf(Pile.Values, value) >= Pile.FirstPlaque;
         var from = ImGui.GetCursorScreenPos();
-        var clicked = ImGui.InvisibleButton($"chip{value}", new Vector2(size));
-        var (list, middle) = (ImGui.GetWindowDrawList(), from + new Vector2(size / 2));
+        var clicked = ImGui.InvisibleButton($"chip{value}", new Vector2(plaque ? size * 1.36f : size, size));
+        var (list, middle) = (ImGui.GetWindowDrawList(), from + new Vector2(plaque ? size * 0.68f : size / 2, size / 2));
         var hovered = ImGui.IsItemHovered();
-        if (chosen || hovered)
+        if ((chosen || hovered) && plaque)
+            list.AddRect(middle - new Vector2(0.66f, 0.46f) * size, middle + new Vector2(0.66f, 0.46f) * size, chosen ? Winner : Hover, size * 0.14f, ImDrawFlags.None, size * 0.05f);
+        else if (chosen || hovered)
             list.AddCircle(middle, size * 0.47f, chosen ? Winner : Hover, 32, size * 0.05f);
         Chip(list, middle, size * 0.42f, Array.IndexOf(Pile.Values, value), Pile.Short(value), enough ? 1 : 0.35f);
         if (hovered)

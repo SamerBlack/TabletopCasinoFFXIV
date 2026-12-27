@@ -83,7 +83,7 @@ public sealed unsafe class RendererTests : IDisposable
     public void High_roller_table_looks_different()
     {
         var plain = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing });
-        ChipStack Stack(string bet, int color, params int[] chips) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, [.. chips, .. new int[6 - chips.Length]], color);
+        ChipStack Stack(string bet, int color, params int[] chips) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, [.. chips, .. new int[9 - chips.Length]], color);
         table[0] = table[0] with { HighRoller = true, Chips = [Stack("17", 0, 0, 0, 3, 2, 1), Stack("red", 4, 0, 0, 0, 0, 0, 9), Stack("25-26-28-29", 3, 0, 0, 0, 3), Stack("black", 1, 0, 0, 0, 0, 45), Stack("dozen1", 2, 0, 0, 0, 0, 2)] };
         var rich = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing });
         Save(rich, "royal.bmp");
@@ -94,6 +94,11 @@ public sealed unsafe class RendererTests : IDisposable
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.45f, 1.5f, 0.7f), Spot(0.45f, 0.53f, 0.05f)) }), "royal-cloth.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(1.15f, 0.85f, 0.85f), Spot(1.0f, 0.50f, 0.42f)) }), "royal-edge.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.4f, 0.75f, 1.5f), Spot(0.4f, 0.42f, 0.4f)) }), "royal-side.bmp");
+        table[0] = table[0] with { Chips = [Stack("8", 0, 0, 0, 0, 0, 0, 0, 1), Stack("17", 1, 0, 0, 0, 0, 0, 0, 0, 3), Stack("26", 3, 0, 0, 0, 0, 0, 0, 0, 0, 5), Stack("13", 4, 0, 0, 0, 0, 0, 2, 1, 1, 1), Stack("22", 5, 0, 0, 0, 0, 0, 0, 0, 0, 1)] };
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.35f, 0.92f, 0.22f), Spot(0.35f, 0.54f, -0.04f)) }), "plaques.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.715f, 0.72f, -0.24f), Spot(0.715f, 0.57f, -0.37f)) }), "plaque.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.70f, 0.82f, -0.20f), Spot(0.70f, 0.55f, -0.4f)) }), "royal-bank.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.2f, 1.1f, 1.0f), Spot(0.3f, 0.53f, 0)) }), "royal-seat.bmp");
     }
 
     [Fact]
@@ -101,7 +106,7 @@ public sealed unsafe class RendererTests : IDisposable
     {
         var from = Look(new Vector3(0, 3.5f, 5.5f), new Vector3(0, 0.3f, -0.5f));
         var input = new SceneInput { Width = Width, Height = Height, ViewProjection = from };
-        var chips = new[] { new ChipStack(RouletteBets.All["red"].X, RouletteBets.All["red"].Z, [8, 0, 0, 0, 0, 0], 3) };
+        var chips = new[] { new ChipStack(RouletteBets.All["red"].X, RouletteBets.All["red"].Z, [8, 0, 0, 0, 0, 0, 0, 0, 0], 3) };
         var (left, right, back) = (table[0] with { Position = new Vector3(-1.8f, 0, 0) }, table[0] with { Position = new Vector3(1.8f, 0, 0), Rotation = 0.6f, Chips = chips }, table[0] with { Position = new Vector3(0, 0, -2.6f), Rotation = 3 });
         byte[] Of(params PlacedTable[] tables)
         {
@@ -130,7 +135,7 @@ public sealed unsafe class RendererTests : IDisposable
     [Fact]
     public void Chips_lie_where_they_were_bet()
     {
-        ChipStack Stack(string bet, int color, params int[] chips) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, [.. chips, .. new int[6 - chips.Length]], color);
+        ChipStack Stack(string bet, int color, params int[] chips) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, [.. chips, .. new int[9 - chips.Length]], color);
         var from = Look(Spot(0.3f, 1.25f, 0.55f), Spot(0.3f, 0.53f, -0.02f));
         var without = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = from });
         table[0] = table[0] with { Chips = [Stack("17", 0, 0, 5), Stack("17", 1, 0, 0, 4) with { Below = 5, Nth = 1 }, Stack("17", 4, 3) with { Below = 9, Nth = 2 }, Stack("17-20", 0, 1), Stack("25-26-28-29", 1, 0, 0, 0, 0, 3), Stack("0-1-2", 2, 0, 0, 0, 2), Stack("red", 0, 34), Stack("dozen1", 3, 0, 0, 0, 0, 0, 4), Stack("7-8-9-10-11-12", 4, 0, 0, 2), Stack("column1", 5, 0, 1)] };

@@ -300,7 +300,7 @@ public sealed unsafe class TableRenderer : IDisposable
             float3 color = Linear(p.color.rgb);
             // Its colors are already multiplied by its opacity
             float4 ink = print.Sample(smoothly, p.print);
-            bool printed = made == 5 || made == 6 || made == 8 || made == 10;
+            bool printed = made == 5 || made == 6 || made == 8 || made == 10 || made >= 12;
             if (printed) color = color * (1 - ink.a) + Linear(ink.rgb / max(ink.a, 0.001)) * ink.a;
             color = lerp(dot(color, float3(0.21, 0.72, 0.07)), color, 0.84); // the game's own colors are softer
             float gloss = 0.35, shine = 40, dark = 1;
@@ -399,6 +399,26 @@ public sealed unsafe class TableRenderer : IDisposable
                 float vein = saturate(1 - abs(Noise(at) - 0.5) / thick) * smoothstep(0.25, 0.7, Noise(spot * 19 + 2)) + 0.35 * saturate(1 - abs(Noise(at * 2.3 + 4) - 0.5) / (thick * 1.4));
                 color = lerp(color * (0.5 + 1.3 * Clouds(spot * 16)), Linear(float3(0.90, 0.70, 0.34)), saturate(vein) * 0.85);
                 gloss = 0.9; shine = 180; mirror = 0.14;
+            }
+            else if (made == 12) // a jewel: cut on the inside, so parts of it light up by turns
+            {
+                float3 view = normalize(camera - p.seen), aside = normalize(cross(n, float3(0.31, 0.2, 0.93)));
+                float2 at = abs(p.normal.y) > 0.9 ? spot.xz : float2(spot.x + spot.z, spot.y);
+                at = float2(at.x - at.y * 0.577, at.y * 1.155) / 0.0068;
+                float2 cell = floor(at), inside = at - cell;
+                float2 tilt = Random2(cell * 2 + (inside.x + inside.y > 1 ? 1 : 0)) - 0.5;
+                float3 cut = normalize(n + 0.9 * (tilt.x * aside + tilt.y * cross(n, aside)));
+                float seen = saturate(1.5 - pixel / 0.0068 * 2.5);
+                float3 lit = 0.1 + 1.0 * Room(reflect(-view, cut)) + 2.2 * pow(saturate(dot(cut, normalize(view + float3(0.45, 0.8, -0.4)))), 40);
+                color *= lerp(1, lerp(0.8, lit, seen), 1 - ink.a);
+                gloss = 1; shine = 220; mirror = 0.16;
+            }
+            else if (made == 13) // mother-of-pearl: its colors change with where one stands
+            {
+                float phase = 1.7 * Clouds(spot * float3(70, 70, 130)) + 1.4 * abs(dot(n, normalize(camera - p.seen)));
+                float3 sheen = 0.80 + 0.15 * cos(6.283 * (phase + float3(0, 0.33, 0.67)));
+                color *= lerp(1, sheen, (1 - ink.a) * saturate(1.3 - pixel * 60));
+                gloss = 1; shine = 200; mirror = 0.12;
             }
             else { gloss = 0.5; shine = 90; mirror = 0.06; }
             if (printed) { gloss = lerp(gloss, 1, metal); shine = lerp(shine, 48, metal); mirror = lerp(mirror, 0.5, metal); velvet = velvet * (1 - metal); }
@@ -778,7 +798,7 @@ public sealed unsafe class TableRenderer : IDisposable
                         // Not quite straight, but the value can still be read
                         var (askewX, askewZ) = MathF.SinCos(i * 2.4f + stack.X * 90);
                         var at = new Vector3(stack.X + askewX * 0.0008f, bottom + i * TableShapes.ChipHeight * ChipSize, stack.Z + askewZ * 0.0008f);
-                        DrawPart((some == 10 ? tens : chips)[value], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(askewX * 0.2f) * Place(placed, at), tint, 0.02f);
+                        DrawPart((some == 10 ? tens : chips)[value], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(askewX * (value >= Pile.FirstPlaque ? 0.05f : 0.2f)) * Place(placed, at), tint, 0.02f);
                     }
             }
             if (placed.Ball is not { Visible: true } spot)

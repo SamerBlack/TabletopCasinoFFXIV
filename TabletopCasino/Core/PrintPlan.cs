@@ -5,7 +5,7 @@ namespace TabletopCasino.Core;
 // Where things are in the picture that is printed on the cloth and the wheel. In pixels, or as parts of the picture (left, top, right, bottom).
 public static class PrintPlan
 {
-    public const int Width = 2048, Height = 1664, Margin = 24;
+    public const int Width = 2048, Height = 2048, Margin = 24;
     public const int PerYalm = 1420;
     public const int NumberWide = 72, NumberHigh = 84;
 
@@ -41,6 +41,16 @@ public static class PrintPlan
     {
         var (left, top) = ChipPixels(value);
         return Parts((left, top, left + ChipSize, top + ChipSize));
+    }
+
+    // The face of a plaque, below those of the chips. value: which of Pile.Values
+    public const int PlaqueWide = 620, PlaqueHigh = 388;
+    public static (int Left, int Top) PlaquePixels(int value) => (Margin + (value - Pile.FirstPlaque) * (PlaqueWide + Apart), 1636);
+
+    public static Vector4 Plaque(int value)
+    {
+        var (left, top) = PlaquePixels(value);
+        return Parts((left, top, left + PlaqueWide, top + PlaqueHigh));
     }
 
     private static Vector4 Parts((int Left, int Top, int Right, int Bottom) p) => new Vector4(p.Left, p.Top, p.Right, p.Bottom) / new Vector4(Width, Height, Width, Height);

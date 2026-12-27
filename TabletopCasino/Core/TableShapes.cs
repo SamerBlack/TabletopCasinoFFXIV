@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using static TabletopCasino.Core.RouletteLayout;
 using static TabletopCasino.Core.WheelSpin;
 
@@ -21,8 +22,8 @@ public static class TableShapes
 
     private static readonly Vector4 Gold = Rgb(0xe0ab45), Ivory = Rgb(0xf4efe2);
     private static readonly Vector4 Red = Rgb(0xa3161b), Black = Rgb(0x141417), Green = Rgb(0x0f7a45);
-    // In the order of Pile.Values: 1K red, 5K blue, 25K green, 50K black, 100K purple, 1M gold
-    public static readonly Vector4[] ChipColors = [Rgb(0xb0161f), Rgb(0x1f4fb0), Rgb(0x12703f), Rgb(0xe0a92e), Rgb(0x6b2a86), Rgb(0x1a1a1d)];
+    // In the order of Pile.Values: 1K red, 5K blue, 25K green, 50K gold, 100K purple, 1M black, and the plaques 10M emerald, 50M ruby, 100M mother-of-pearl
+    public static readonly Vector4[] ChipColors = [Rgb(0xb0161f), Rgb(0x1f4fb0), Rgb(0x12703f), Rgb(0xe0a92e), Rgb(0x6b2a86), Rgb(0x1a1a1d), Rgb(0x04663c), Rgb(0xa40026), Rgb(0xe6dccf)];
     public const int GoldChip = 3, BlackChip = 5; // the black one has gold letters
 
     // One for each player at a table, for the disc under their chips
@@ -140,25 +141,53 @@ public static class TableShapes
             for (var chip = 0; chip < count; chip++)
                 Chip(mesh, at + new Vector3(0, chip * ChipHeight, 0), value, chip == count - 1 ? MathF.Sin(i * 2.7f) * 0.25f : i * 1.7f + chip * 2.4f, chip == count - 1);
         }
-        // Plaques of mother-of-pearl in gold, for amounts that no chip is good enough for
+        // And plaques
         for (var i = 0; look.Rich && i < 12; i++)
         {
             var (column, row) = (i % 6, i / 6);
             var at = new Vector3(0.525f + column * 0.071f, TopY + 0.008f, (top + bottom) / 2 + (row - 0.5f) * apart);
             var count = 4 + i * 5 % 4;
             for (var plaque = 0; plaque < count; plaque++)
-                Plaque(mesh, at + new Vector3(MathF.Sin(i + plaque * 2.1f) * 0.0012f, plaque * 0.0056f, 0), PlaqueColors[column / 2]);
+                Plaque(mesh, at + new Vector3(MathF.Sin(i + plaque * 2.1f) * 0.0008f, plaque * ChipHeight, 0), Pile.FirstPlaque + column / 2, plaque == count - 1);
         }
     }
 
-    private static readonly Vector4[] PlaqueColors = [Rgb(0xd8c7cf), Rgb(0xb9d2cc), Rgb(0xefe6d2)];
-
-    private static void Plaque(Mesh mesh, Vector3 at, Vector4 color)
+    // A slab of jewel between two gold frames, as high as a chip, so that both can stand on each other. The top is only needed where it shows.
+    private static void Plaque(Mesh mesh, Vector3 at, int value, bool top)
     {
-        const float x = 0.0305f, z = 0.0195f, line = 0.0022f, thick = 0.005f;
-        mesh.Box(at + new Vector3(-x, 0, -z), at + new Vector3(x, thick, z), Gold, Surface.Metal);
-        mesh.Box(at + new Vector3(-x + line, 0.0008f, -z + line), at + new Vector3(x - line, thick + 0.0004f, z - line), color, Surface.Label);
-        mesh.Box(at + new Vector3(-0.009f, 0.001f, -0.0055f), at + new Vector3(0.009f, thick + 0.0007f, 0.0055f), Gold, Surface.Metal);
+        const float x = 0.0275f, z = 0.0185f, corner = 0.0045f, frame = 0.0032f, face = ChipHeight - 0.0007f;
+        var (color, made) = (ChipColors[value], value == Pile.Values.Length - 1 ? Surface.Pearl : Surface.Jewel);
+        var first = mesh.Vertices.Count;
+        mesh.Around(x, z, corner, [new(-0.0010f, 0), new(0, 0.0006f), new(0, 0.0012f), new(-0.0004f, 0.0014f)], Gold, Surface.Metal);
+        mesh.Around(x, z, corner, [new(-0.0004f, 0.0013f), new(-0.0004f, ChipHeight - 0.0013f)], color, made);
+        mesh.Around(x, z, corner, [new(-0.0004f, ChipHeight - 0.0014f), new(0, ChipHeight - 0.0012f), new(0, ChipHeight - 0.0007f), new(-0.0008f, ChipHeight), new(-frame + 0.0006f, ChipHeight), new(-frame, face - 0.0001f)], Gold, Surface.Metal);
+        if (top)
+            mesh.Sheet(x - frame, z - frame, corner - frame, face, Vector3.UnitY, color, made);
+        var print = PrintPlan.Plaque(value);
+        foreach (ref var vertex in CollectionsMarshal.AsSpan(mesh.Vertices)[first..])
+        {
+            var p = vertex.Position;
+            var part = new Vector2(p.X / (x - frame), p.Z / (z - frame)) / 2 + new Vector2(0.5f);
+            vertex.Print = vertex.Normal.Y == 1 && p.Y == face ? new Vector2(float.Lerp(print.X, print.Z, part.X), float.Lerp(print.Y, print.W, part.Y)) : default;
+            vertex.Position += at;
+        }
+        // The largest has a diamond in each corner
+        if (top && made == Surface.Pearl)
+            foreach (var (right, front) in (ReadOnlySpan<(int, int)>)[(1, 1), (-1, 1), (-1, -1), (1, -1)])
+                Diamond(mesh, at + new Vector3(right * (x - frame - 0.0045f), face, front * (z - frame - 0.0045f)));
+    }
+
+    // Eight sides up to a flat top
+    private static void Diamond(Mesh mesh, Vector3 at)
+    {
+        const float wide = 0.0024f, table = 0.0013f, high = 0.0007f;
+        Vector3 P(int i, float radius, float height) => at + new Vector3(MathF.Cos(MathF.Tau * i / 8) * radius, height, MathF.Sin(MathF.Tau * i / 8) * radius);
+        for (var i = 0; i < 8; i++)
+        {
+            var outwards = P(i, 1, 0) + P(i + 1, 1, 0) - 2 * at;
+            mesh.Quad(P(i, wide, 0), P(i + 1, wide, 0), P(i + 1, table, high), P(i, table, high), Vector3.Normalize(outwards * 0.5f + Vector3.UnitY * 1.4f), Rgb(0xf2f8ff), Surface.Jewel);
+            mesh.Quad(P(i, table, high), P(i + 1, table, high), at + Vector3.UnitY * high, at + Vector3.UnitY * high, Vector3.UnitY, Rgb(0xf2f8ff), Surface.Jewel);
+        }
     }
 
     // This many chips on each other, with their middle at 0, 0, 0. value: which of Pile.Values
@@ -169,7 +198,11 @@ public static class TableShapes
         {
             // Nobody stacks chips perfectly
             var (x, z) = i == count - 1 ? (0, 0) : MathF.SinCos(i * 2.4f);
-            Chip(mesh, new Vector3(x * 0.0006f, i * ChipHeight, z * 0.0006f), value, (count - 1 - i) * 1.3f, i == count - 1);
+            var at = new Vector3(x * 0.0006f, i * ChipHeight, z * 0.0006f);
+            if (value >= Pile.FirstPlaque)
+                Plaque(mesh, at, value, i == count - 1);
+            else
+                Chip(mesh, at, value, (count - 1 - i) * 1.3f, i == count - 1);
         }
         return mesh;
     }

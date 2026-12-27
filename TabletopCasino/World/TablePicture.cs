@@ -60,6 +60,12 @@ public static class TablePicture
         }
         foreach (var (i, value) in Pile.Values.Index())
         {
+            if (i >= Pile.FirstPlaque)
+            {
+                if (highRoller)
+                    Plaque(pixels, i, Pile.Short(value));
+                continue;
+            }
             var (left, top) = PrintPlan.ChipPixels(i);
             Chip(pixels, left + PrintPlan.ChipSize / 2, top + PrintPlan.ChipSize / 2, i, Pile.Short(value));
         }
@@ -113,6 +119,28 @@ public static class TablePicture
         Paint(pixels, x, y, all, p => p.Length() > radius * 0.635f || p.Length() < radius * 0.52f ? 1 : MathF.Abs(MathF.Sin(MathF.Atan2(p.Y, p.X) * 36)) * p.Length() / 36 - 0.7f, line);
         Paint(pixels, x, y, all, p => Suit(Sixth(p, MathF.Tau / 12) + new Vector2(0, radius * 0.895f), Which(p) % 4, 27), letters);
         Text(pixels, text, x, y, (int)(radius * 1.2f), 136, gold ? new Vector3(40, 22, 4) : letters, false);
+    }
+
+    // The face of a plaque: rays from a dark oval with the value, in a double gold line with round corners
+    private static void Plaque(byte[] pixels, int value, string text)
+    {
+        var (left, top) = PrintPlan.PlaquePixels(value);
+        var half = new Vector2(PrintPlan.PlaqueWide, PrintPlan.PlaqueHigh) / 2;
+        var (x, y, all, oval) = (left + (int)half.X, top + (int)half.Y, half - new Vector2(8), new Vector2(212, 126));
+        var deep = (value - Pile.FirstPlaque) switch { 0 => new Vector3(3, 38, 25), 1 => new Vector3(48, 4, 16), _ => new Vector3(16, 15, 20) };
+        var (outer, inner, stone) = (half - new Vector2(13), half - new Vector2(25), half - new Vector2(58));
+        // The corners bend inwards, around the stones
+        float Inside(Vector2 p, Vector2 size, float around) => MathF.Max(Box(p, size, 6), around - (Vector2.Abs(p) - stone).Length());
+        Paint(pixels, x, y, all, p => Inside(p, inner, 52) > -4 || Oval(p, oval) < 22 ? 1 : MathF.Abs(MathF.Sin(MathF.Atan2(p.Y, p.X) * 24)) * p.Length() / 24 - 0.6f, Gold);
+        Paint(pixels, x, y, all, p => MathF.Abs(Box(p, outer, 8)) - 2.4f, Gold);
+        Paint(pixels, x, y, all, p => MathF.Abs(Inside(p, inner, 52)) - 1.4f, Gold);
+        Paint(pixels, x, y, all, p => MathF.Abs((Vector2.Abs(p) - stone).Length() - 36) - 3.2f, Gold);
+        Paint(pixels, x, y, all, p => Diamond(Vector2.Abs(p) - stone, new Vector2(22)), Gold);
+        Paint(pixels, x, y, all, p => Oval(p, oval), deep);
+        foreach (var (inside, wide) in (ReadOnlySpan<(float, float)>)[(0, 4.5f), (12, 1.3f)])
+            Paint(pixels, x, y, all, p => MathF.Abs(Oval(p, oval) + inside) - wide, Gold);
+        Paint(pixels, x, y, all, p => MathF.Abs(Oval(p, oval) - 14) - 1.4f, Gold);
+        Text(pixels, text, x, y - 4, (int)(oval.X * 1.66f), 172, Gold, false);
     }
 
     // Diamond, heart, club, spade, upright, about this high
