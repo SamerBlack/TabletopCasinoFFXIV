@@ -93,6 +93,7 @@ public sealed unsafe class RendererTests : IDisposable
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(-0.8f, 1.4f, 0.75f), Spot(-0.8f, 0.53f, 0)) }), "royal-wheel.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.45f, 1.5f, 0.7f), Spot(0.45f, 0.53f, 0.05f)) }), "royal-cloth.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(1.15f, 0.85f, 0.85f), Spot(1.0f, 0.50f, 0.42f)) }), "royal-edge.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.4f, 0.75f, 1.5f), Spot(0.4f, 0.42f, 0.4f)) }), "royal-side.bmp");
     }
 
     [Fact]
@@ -137,6 +138,8 @@ public sealed unsafe class RendererTests : IDisposable
         Save(with, "chips.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.3f, 0.95f, 0.35f), Spot(0.3f, 0.53f, 0.02f)) }), "values.bmp");
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.5f, 0.85f, -0.2f), Spot(0.5f, 0.53f, -0.4f)) }), "bank.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(-0.05f, 0.70f, 0.40f), Spot(0.0f, 0.545f, 0.18f)) }), "chip.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.4f, 0.75f, 1.5f), Spot(0.4f, 0.42f, 0.4f)) }), "side.bmp");
         int Changed(string bet)
         {
             var p = Vector4.Transform(new Vector4(Spot(RouletteBets.All[bet].X, RouletteLayout.TopY + 0.008f, RouletteBets.All[bet].Z), 1), from);

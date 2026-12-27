@@ -5,7 +5,7 @@ namespace TabletopCasino.Core;
 // Where things are in the picture that is printed on the cloth and the wheel. In pixels, or as parts of the picture (left, top, right, bottom).
 public static class PrintPlan
 {
-    public const int Width = 2048, Height = 1280, Margin = 24;
+    public const int Width = 2048, Height = 1664, Margin = 24;
     public const int PerYalm = 1420;
     public const int NumberWide = 72, NumberHigh = 84;
 
@@ -33,9 +33,9 @@ public static class PrintPlan
         return Parts((left, top, left + NumberWide, top + NumberHigh));
     }
 
-    // The value on a chip, right of the last number: a square around the round middle of the chip
-    public const int ChipSize = 140;
-    public static (int Left, int Top) ChipPixels(int value) => (NumberPixels(36).Left + NumberWide + Apart + value * (ChipSize + Apart), NumberPixels(36).Top);
+    // The face of a chip: a square around it, below the numbers
+    public const int ChipSize = 328;
+    public static (int Left, int Top) ChipPixels(int value) => (Margin + value * (ChipSize + Apart), 1300);
 
     public static Vector4 Chip(int value)
     {

@@ -48,7 +48,7 @@ public sealed unsafe class TableRenderer : IDisposable
     }
 
     internal readonly record struct Part(uint Count, uint FirstIndex, int FirstVertex);
-    internal sealed record Model(Part Table, Part Leg, Part Bowl, Part Rotor, Part[] Chips, Part[] Tens); // by value: one chip, and ten on each other
+    internal sealed record Model(Part Table, Part Leg, Part Bowl, Part Rotor);
 
     // What takes long to make and needs no graphics card. Make it in the background, or the game stands still for a second.
     public sealed class Prepared
@@ -60,7 +60,7 @@ public sealed unsafe class TableRenderer : IDisposable
         internal readonly List<Vertex> Vertices = [];
         internal readonly List<int> Indices = [];
         internal readonly Part Ball, Shadow;
-        internal readonly Part[] Discs;
+        internal readonly Part[] Discs, Chips, Tens; // discs by player, chips by value: one, and ten on each other
         internal readonly Model Classic, HighRoller;
 
         public Prepared()
@@ -70,10 +70,11 @@ public sealed unsafe class TableRenderer : IDisposable
             Ball = Add(TableShapes.Ball());
             Shadow = Add(TableShapes.Shadow());
             Discs = TableShapes.PlayerColors.Select(color => Add(TableShapes.Disc(color))).ToArray();
+            Chips = Pile.Values.Select((_, i) => Add(TableShapes.Chips(i, 1))).ToArray();
+            Tens = Pile.Values.Select((_, i) => Add(TableShapes.Chips(i, 10))).ToArray();
         }
 
-        private Model AddModel(TableLook look) => new(Add(TableShapes.Table(look)), Add(TableShapes.Leg(look)), Add(TableShapes.Bowl(look)), Add(TableShapes.Rotor(look)),
-            Pile.Values.Select((_, i) => Add(TableShapes.Chips(i, 1, look))).ToArray(), Pile.Values.Select((_, i) => Add(TableShapes.Chips(i, 10, look))).ToArray());
+        private Model AddModel(TableLook look) => new(Add(TableShapes.Table(look)), Add(TableShapes.Leg(look)), Add(TableShapes.Bowl(look)), Add(TableShapes.Rotor(look)));
 
         private Part Add(Mesh mesh)
         {
@@ -259,6 +260,15 @@ public sealed unsafe class TableRenderer : IDisposable
             return float3(1.0, 0.9, 0.72) * lamp.x * lamp.y * smoothstep(0.15, 0.4, way.y) * 1.5;
         }
 
+        // What polished metal mirrors: a dark room with a bright band of light along the walls, tall windows and a warm ceiling
+        float3 Room(float3 way)
+        {
+            float turn = atan2(way.x, way.z);
+            float band = exp(-pow((way.y - 0.22) / 0.13, 2)), window = smoothstep(0.35, 0.9, sin(turn * 3 + 0.6)) * smoothstep(-0.25, 0.1, way.y);
+            float3 room = lerp(float3(0.16, 0.10, 0.06), float3(0.62, 0.56, 0.48), smoothstep(-0.35, 0.75, way.y));
+            return room + float3(1.0, 0.92, 0.78) * (0.55 * band + 0.7 * window * (1 - smoothstep(0.55, 0.95, way.y)));
+        }
+
         // How dark the cloth gets towards the padded edge and the wheel
         float Nearby(float2 at)
         {
@@ -290,10 +300,13 @@ public sealed unsafe class TableRenderer : IDisposable
             float3 color = Linear(p.color.rgb);
             // Its colors are already multiplied by its opacity
             float4 ink = print.Sample(smoothly, p.print);
-            if (made == 5 || made == 6 || made == 8) color = color * (1 - ink.a) + Linear(ink.rgb / max(ink.a, 0.001)) * ink.a;
+            bool printed = made == 5 || made == 6 || made == 8 || made == 10;
+            if (printed) color = color * (1 - ink.a) + Linear(ink.rgb / max(ink.a, 0.001)) * ink.a;
             color = lerp(dot(color, float3(0.21, 0.72, 0.07)), color, 0.84); // the game's own colors are softer
             float gloss = 0.35, shine = 40, dark = 1;
-            float metal = made == 2, height = 0, mirror = 0, velvet = 0;
+            // Gold ink is real gold foil
+            float foil = printed ? ink.a * smoothstep(0.28, 0.40, (ink.r - ink.b) / max(ink.a, 0.001)) * smoothstep(0.55, 0.68, ink.g / max(ink.a, 0.001)) : 0;
+            float metal = made == 2 ? 1 : made == 10 ? 1 - ink.a : foil, height = 0, mirror = 0, velvet = 0;
             float pixel = length(fwidth(spot));
             if (made == 1 || made == 3 || made == 4)
             {
@@ -338,7 +351,7 @@ public sealed unsafe class TableRenderer : IDisposable
                 float size = length(fwidth(at)) * 330;
                 float pad = Calm(smoothstep(0, 0.35, pads.x), 0.75, size);
                 color *= 0.62 * (0.55 + 0.5 * pad) * (0.9 + 0.2 * Calm(pads.y, 0.5, size));
-                height = 0.00016 * pad + 0.0010 * Clouds(float3(at * float2(14, 30), 2));
+                height = 0.00016 * pad * saturate(1.5 - 1.6 * size) + 0.0010 * Clouds(float3(at * float2(14, 30), 2));
                 // The seam: a groove with light thread
                 float seam = abs(p.print.y - 0.80) * EDGE.y, fine = max(length(fwidth(at)), 0.0002);
                 float groove = smoothstep(0.0045, 0.001, seam);
@@ -369,16 +382,26 @@ public sealed unsafe class TableRenderer : IDisposable
                 float2 rise = saturate(fold * 2);
                 rise *= 2 - rise;
                 float puffy = rise.x * rise.y;
-                height = 0.0045 * puffy * soft + 0.00005 * Calm(Noise(float3(at * 700, 1)), 0.5, length(fwidth(at)) * 700);
+                float button0 = saturate(1 - length(fold) * 6);
+                height = 0.0045 * puffy * soft * (1 - button0) + 0.00005 * Calm(Noise(float3(at * 700, 1)), 0.5, length(fwidth(at)) * 700);
                 float crease = saturate(1 - min(fold.x, fold.y) / 0.09);
                 dark *= 1 - 0.55 * crease * lerp(0.35, 1, soft);
                 float button = saturate(0.5 + (0.0052 / 0.055 - length(fold) * 0.7071) / fine);
                 color = lerp(color * (0.92 + 0.12 * puffy), Linear(float3(0.88, 0.67, 0.27)), button);
-                height += 0.0022 * button; dark = lerp(dark, 1, button);
+                dark = lerp(dark, 1, button);
                 metal = button;
                 gloss = lerp(0.45, 1, button); shine = 30; mirror = lerp(0.05, 0.5, button);
             }
-            else { gloss = 0.45; shine = 110; mirror = 0.05; }
+            else if (made == 11) // black marble with gold veins
+            {
+                float3 at = spot * float3(11, 26, 11) + 2.6 * float3(Clouds(spot * 17), Clouds(spot * 17 + 5), Clouds(spot * 17 + 11));
+                float thick = max(0.02, pixel * 22);
+                float vein = saturate(1 - abs(Noise(at) - 0.5) / thick) * smoothstep(0.25, 0.7, Noise(spot * 19 + 2)) + 0.35 * saturate(1 - abs(Noise(at * 2.3 + 4) - 0.5) / (thick * 1.4));
+                color = lerp(color * (0.5 + 1.3 * Clouds(spot * 16)), Linear(float3(0.90, 0.70, 0.34)), saturate(vein) * 0.85);
+                gloss = 0.9; shine = 180; mirror = 0.14;
+            }
+            else { gloss = 0.5; shine = 90; mirror = 0.06; }
+            if (printed) { gloss = lerp(gloss, 1, metal); shine = lerp(shine, 48, metal); mirror = lerp(mirror, 0.5, metal); velvet = velvet * (1 - metal); }
             if (height != 0) n = Bumped(n, spot, height);
 
             float3 ground, here = LightHere(ground);
@@ -393,7 +416,7 @@ public sealed unsafe class TableRenderer : IDisposable
             float3 lamps = Lamps(reflect(-eye, n));
             float3 shiny = gloss * (spark * 0.35 + mirrored * (0.012 + 0.22 * edgeOn)) + lamps * mirror * (1 + 3 * edgeOn);
             // Gold: deep where the room is dark, nearly white where a lamp is
-            float3 gold = color * (spark * 1.2 + lerp(below * 0.6, sky, smoothstep(-0.3, 0.9, reflect(-eye, n).y)) * 1.15) + lerp(color, 1, 0.35) * lamps * 0.8;
+            float3 gold = color * (spark * 1.4 + Room(reflect(-eye, n)) * 1.25) + lerp(color, 1, 0.35) * lamps * 0.8;
             shiny = lerp(shiny, gold / (1 + 0.3 * dot(gold, 0.333)), metal);
             // Velvet is bright where one looks along it, and deep from above
             float along = 1 - saturate(dot(n, eye));
@@ -468,7 +491,7 @@ public sealed unsafe class TableRenderer : IDisposable
 
     private const float ChipSize = 1.2f; // a little larger than the bank's, to be seen from where the players stand
     private readonly Part ball, shadow;
-    private readonly Part[] discs;
+    private readonly Part[] discs, chips, tens;
     private readonly Model classic, highRoller;
 
     private int width, height;
@@ -549,7 +572,7 @@ public sealed unsafe class TableRenderer : IDisposable
             fixed (ID3D11ShaderResourceView** p = &probeView) Check(device->CreateShaderResourceView((ID3D11Resource*)probe, null, p));
             Own(probeView);
 
-            (classic, highRoller, ball, shadow, discs) = (prepared.Classic, prepared.HighRoller, prepared.Ball, prepared.Shadow, prepared.Discs);
+            (classic, highRoller, ball, shadow, discs, chips, tens) = (prepared.Classic, prepared.HighRoller, prepared.Ball, prepared.Shadow, prepared.Discs, prepared.Chips, prepared.Tens);
             vertices = MakeBuffer<Vertex>(CollectionsMarshal.AsSpan(prepared.Vertices), D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER);
             indices = MakeBuffer<int>(CollectionsMarshal.AsSpan(prepared.Indices), D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER);
             constants = MakeBuffer<Constants>([default], D3D11_BIND_FLAG.D3D11_BIND_CONSTANT_BUFFER);
@@ -755,7 +778,7 @@ public sealed unsafe class TableRenderer : IDisposable
                         // Not quite straight, but the value can still be read
                         var (askewX, askewZ) = MathF.SinCos(i * 2.4f + stack.X * 90);
                         var at = new Vector3(stack.X + askewX * 0.0008f, bottom + i * TableShapes.ChipHeight * ChipSize, stack.Z + askewZ * 0.0008f);
-                        DrawPart((some == 10 ? model.Tens : model.Chips)[value], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(askewX * 0.2f) * Place(placed, at), tint, 0.02f);
+                        DrawPart((some == 10 ? tens : chips)[value], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(askewX * 0.2f) * Place(placed, at), tint, 0.02f);
                     }
             }
             if (placed.Ball is not { Visible: true } spot)

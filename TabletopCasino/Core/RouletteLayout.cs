@@ -23,7 +23,7 @@ public static class RouletteLayout
     // The part of the cloth that is printed
     public static readonly Area Printed = new(Left - Cell, Top, Left + 13 * Cell, Bottom);
 
-    // Words below the fields, only on the high rollers' cloth
+    // Words below the fields
     public static readonly Area Banner = new(-0.10f, 0.360f, 1.06f, 0.430f);
 
     private static readonly HashSet<int> Red = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];

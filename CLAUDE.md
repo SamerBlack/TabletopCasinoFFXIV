@@ -24,7 +24,7 @@ The last two can run at the same time. The server, after `npm install` in `serve
 npm test
 npm run test:plugin   # the add-on against a real server, after dotnet build tests
 ```
- The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `values.bmp` and `bank.bmp` (values on the chips), `tables.bmp`, `royal*.bmp` (the high roller table), `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
+ The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `chip.bmp`, `values.bmp` and `bank.bmp` (chips up close), `side.bmp` (panels and legs), `tables.bmp`, `royal*.bmp` (the high roller table), `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
 
 Windows and anything that reads the game can only be tested in game, by the user.
 
@@ -55,9 +55,9 @@ Windows and anything that reads the game can only be tested in game, by the user
 - The dealer stands at -Z looking towards +Z. The players stand at +Z, with the wheel at their left (-X).
 - Angles on the wheel grow clockwise from above. The game's own turning (`CreateRotationY`) goes the other way, so the wheel is drawn with minus its angle.
 - The game's depth runs backwards: 1 is close, 0 is far.
-- Felt, leather, wood and gold are worked out in `TableRenderer`'s shader, from numbers in `Surface` (`Mesh.cs`). Only the print (lines, numbers, ovals) is a picture. Details smaller than a pixel must fade out (`Calm`), or they flicker.
+- Felt, leather, wood, marble and gold are worked out in `TableRenderer`'s shader, from numbers in `Surface` (`Mesh.cs`). Only the print (lines, numbers, ovals, the faces of the chips) is a picture. Gold ink in it shines like metal: the shader knows it by its color, so ivory must stay paler than gold. Details smaller than a pixel must fade out (`Calm`), or they flicker.
 - With upscaling the game keeps no record of its menus, so then the table covers them.
-- `TableRenderer.Prepared` (shader, models, print) takes most of a second, so it is made in the background when the add-on loads. Keep slow work in there.
+- `TableRenderer.Prepared` (shader, models, print) takes one to three seconds, so it is made in the background when the add-on loads. Keep slow work in there.
 - Free graphics objects between frames only (see `Plugin.Dispose`).
 
 ## Working style

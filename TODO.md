@@ -4,6 +4,15 @@
 - [x] `/casino` opens the window, and isn't taken by another add-on
 - [ ] Switching the add-on off and on again in `/xlplugins` gives no error
 
+## Test in game: the premium look
+- [ ] Chips: striped edge with thin gold strips, and on top a card suit between the stripes, a ring of pearls and the value. The 1M chip is all gold
+- [ ] The window's chips have the same dark middle with a gold ring, and their values are easy to read
+- [ ] Gold lines on the cloth shine when the camera moves, and don't flicker
+- [ ] Below the numbers it says **ROULETTE** in gold, or **HIGH ROLLER** at the other table
+- [ ] The wheel has gold diamonds on its slope, round gold ends on its handles and gold rings around the numbers
+- [ ] Panels in the sides: light wood at the normal table, black marble with gold veins at the high roller table
+- [ ] The game runs as smoothly near the table as before
+
 ## Test in game: chips with values
 - [ ] Six chips to choose from, each with its value on it: 1K red, 5K blue, 25K green, 50K black, 100K purple, 1M gold
 - [ ] Clicking the same spot again and again builds a tower, in the window's amount and on the 3D table. It never swaps small chips for a larger one

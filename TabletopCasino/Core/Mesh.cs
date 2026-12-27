@@ -10,7 +10,8 @@ namespace TabletopCasino.Core;
 // The grain of Wood stands upright, that of Plank runs along X and that of Beam along Z. Cloth and Label can be printed on.
 // Velvet is Cloth for the high rollers, and Quilt their Leather, padded in diamonds.
 // On Leather and Quilt, Print says how far along the edge and how far across it something is, as parts of the whole.
-public enum Surface { Plain, Wood, Metal, Plank, Beam, Cloth, Label, Leather, Velvet, Quilt }
+// PrintedMetal is Metal that can be printed on, and Marble has gold veins.
+public enum Surface { Plain, Wood, Metal, Plank, Beam, Cloth, Label, Leather, Velvet, Quilt, PrintedMetal, Marble }
 
 [StructLayout(LayoutKind.Sequential)]
 public struct Vertex(Vector3 position, Vector3 normal, Vector4 color, Surface surface = Surface.Plain, Vector2 print = default)

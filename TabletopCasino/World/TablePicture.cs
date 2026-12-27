@@ -28,28 +28,31 @@ public static class TablePicture
             var zero = field.Text == "0";
             // The line around it, shared with its neighbours. Zero is round on the side of the wheel.
             Paint(pixels, x, y, half, p => MathF.Abs(Box(p, half, zero && p.X < 0 ? 68 : 0)) - Line / 2, Gold);
+            // And a fine one inside it
+            var inner = half - new Vector2(9);
+            Paint(pixels, x, y, half, p => MathF.Abs(Box(p, inner, zero && p.X < 0 ? 60 : 0)) - 0.9f, Gold);
             var color = field.Color == FieldColor.Red ? Red : Black;
             if (field.Text is "RED" or "BLACK")
             {
-                var size = half - new Vector2(20, 14);
-                Paint(pixels, x, y, half, p => Diamond(p, size) - (highRoller ? 6 : 4), letters);
+                var size = half - new Vector2(26, 18);
                 Paint(pixels, x, y, half, p => Diamond(p, size), color);
+                foreach (var (inside, wide) in (ReadOnlySpan<(float, float)>)[(0, 2.6f), (10, 1.1f)])
+                    Paint(pixels, x, y, half, p => MathF.Abs(Diamond(p, size) + inside) - wide, Gold);
             }
             else if (field.Color != FieldColor.Cloth)
             {
-                var size = half - new Vector2(13, 17);
-                if (highRoller)
-                    Paint(pixels, x, y, half, p => Oval(p, size) - 5, Gold);
+                var size = half - new Vector2(15, 18);
                 Paint(pixels, x, y, half, p => Oval(p, size), color);
-                Text(pixels, field.Text, x, y, (int)(size.X * 1.5f), 96, Ivory, false);
+                foreach (var (inside, wide) in (ReadOnlySpan<(float, float)>)[(0, highRoller ? 2.8f : 2f), (8, 0.9f)])
+                    Paint(pixels, x, y, half, p => MathF.Abs(Oval(p, size) + inside) - wide, Gold);
+                Text(pixels, field.Text, x, y, (int)(size.X * 1.4f), 92, Ivory, false);
             }
             else if (field.Text == "2 to 1")
                 Text(pixels, field.Text, x, y, bottom - top - 30, 74, letters, true);
             else
                 Text(pixels, field.Text, x, y, right - left - 30, zero ? 110 : 80, letters, false);
         }
-        if (highRoller)
-            Banner(pixels);
+        Banner(pixels, highRoller ? "H I G H   R O L L E R" : "R O U L E T T E");
         for (var number = 0; number < 37; number++)
         {
             var (left, top) = PrintPlan.NumberPixels(number);
@@ -58,17 +61,17 @@ public static class TablePicture
         foreach (var (i, value) in Pile.Values.Index())
         {
             var (left, top) = PrintPlan.ChipPixels(i);
-            Text(pixels, Pile.Short(value), left + PrintPlan.ChipSize / 2, top + PrintPlan.ChipSize / 2, PrintPlan.ChipSize - 14, 92, i == TableShapes.GoldChip ? Black : Ivory, false);
+            Chip(pixels, left + PrintPlan.ChipSize / 2, top + PrintPlan.ChipSize / 2, i, Pile.Short(value));
         }
         return pixels;
     }
 
-    // HIGH ROLLER between two lines that end in diamonds
-    private static void Banner(byte[] pixels)
+    // Words between two lines that end in diamonds
+    private static void Banner(byte[] pixels, string words)
     {
         var (left, top, right, bottom) = PrintPlan.BannerPixels;
         var (x, y) = ((left + right) / 2, (top + bottom) / 2);
-        Text(pixels, "H I G H   R O L L E R", x, y, 780, 84, Gold, false);
+        Text(pixels, words, x, y, 780, 84, Gold, false);
         foreach (var side in (ReadOnlySpan<int>)[-1, 1])
         {
             var line = new Vector2(150, 2);
@@ -77,6 +80,54 @@ public static class TablePicture
             foreach (var (away, size) in (ReadOnlySpan<(int, int)>)[(432, 11), (590, 17), (752, 11)])
                 Paint(pixels, x + side * away, y, new Vector2(size), p => Diamond(p, new Vector2(size)), Gold);
         }
+    }
+
+    // The face of a chip: inlays at the edge with a card suit between them, then gold rings and pearls around the value
+    private static void Chip(byte[] pixels, int x, int y, int value, string text)
+    {
+        const float radius = PrintPlan.ChipSize / 2f;
+        var (all, gold) = (new Vector2(radius - 8), value == TableShapes.GoldChip);
+        var (body, line) = (TableShapes.ChipColors[value], gold ? new Vector3(70, 40, 8) : Gold);
+        var deep = new Vector3(body.X, body.Y, body.Z) * 255 * (gold ? 0.85f : 0.62f);
+        // Turned so that the nearest inlay, or the nearest suit, points up
+        static Vector2 Sixth(Vector2 p, float from)
+        {
+            const float each = MathF.Tau / 6;
+            var angle = MathF.Atan2(p.X, -p.Y) - from;
+            angle -= MathF.Round(angle / each) * each;
+            var (sin, cos) = MathF.SinCos(angle);
+            return new Vector2(sin, -cos) * p.Length();
+        }
+        static int Which(Vector2 p) => (int)MathF.Round((MathF.Atan2(p.X, -p.Y) + MathF.Tau - MathF.Tau / 12) / (MathF.Tau / 6)) % 6;
+        foreach (var (inside, wide) in (ReadOnlySpan<(float, float)>)[(0.80f, 2.6f), (0.665f, 1.6f)])
+            Paint(pixels, x, y, all, p => MathF.Abs(p.Length() - radius * inside) - wide, line);
+        Paint(pixels, x, y, all, p => p.Length() - radius * 0.65f, deep);
+        const int pearls = 48;
+        Paint(pixels, x, y, all, p =>
+        {
+            var near = MathF.Round(MathF.Atan2(p.Y, p.X) / MathF.Tau * pearls) * MathF.Tau / pearls;
+            return (p - radius * 0.733f * new Vector2(MathF.Cos(near), MathF.Sin(near))).Length() - 4.2f;
+        }, line);
+        // Fine rays behind the value
+        Paint(pixels, x, y, all, p => p.Length() > radius * 0.635f || p.Length() < radius * 0.52f ? 1 : MathF.Abs(MathF.Sin(MathF.Atan2(p.Y, p.X) * 36)) * p.Length() / 36 - 0.7f, line);
+        Paint(pixels, x, y, all, p => Suit(Sixth(p, MathF.Tau / 12) + new Vector2(0, radius * 0.895f), Which(p) % 4, 27), gold ? line : Ivory);
+        Text(pixels, text, x, y, (int)(radius * 1.2f), 136, gold ? new Vector3(40, 22, 4) : Ivory, false);
+    }
+
+    // Diamond, heart, club, spade, upright, about this high
+    private static float Suit(Vector2 p, int suit, float size)
+    {
+        var (side, y) = (MathF.Abs(p.X) / size, -p.Y / size); // y: upwards
+        float Round(float x, float up, float radius) => new Vector2(side - x, y - up).Length() - radius;
+        float Slope(float up) => (side * 1.05f + up - 0.44f) * 0.69f;
+        var stem = MathF.Max(side - 0.04f - 0.24f * Math.Clamp(-y - 0.2f, 0, 1), MathF.Max(y, -y - 0.48f));
+        return size * suit switch
+        {
+            0 => (side * 1.3f + MathF.Abs(y) - 0.5f) * 0.6f,
+            1 => MathF.Min(Round(0.19f, 0.14f, 0.214f), MathF.Max(Slope(-y), y - 0.12f)),
+            2 => MathF.Min(MathF.Min(Round(0, 0.26f, 0.18f), Round(0.23f, -0.06f, 0.18f)), stem),
+            _ => MathF.Min(MathF.Min(Round(0.18f, -0.1f, 0.2f), MathF.Max(Slope(y), -0.08f - y)), stem),
+        };
     }
 
     // Shapes as the distance in pixels from their edge, less than 0 inside. p is measured from their middle.
@@ -122,7 +173,7 @@ public static class TablePicture
         try
         {
             SIZE size;
-            fixed (char* p = text, face = "Times New Roman")
+            fixed (char* p = text, face = "Palatino Linotype")
             {
                 while (true)
                 {
