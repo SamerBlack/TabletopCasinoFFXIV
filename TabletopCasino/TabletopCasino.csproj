@@ -20,5 +20,6 @@
   <!-- For the copy under Dev Tools. Everyone else gets it from IconUrl. -->
   <ItemGroup>
     <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" Condition="Exists('images\icon.png')" />
+    <Content Include="Sounds\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -19,7 +19,7 @@ const MINUTE = 60_000;
 const ASK_TIME = MINUTE;
 const AWAY_TIME = 5 * MINUTE;
 const CHECK_TIME = 60 * MINUTE; // so a table is noticed as left even if a server restart cut everyone off
-const LASTS = { closing: 5000, rolling: 8000, paying: 4000 }; // "open" lasts until the host presses Spin
+const LASTS = { closing: 5000, rolling: 13000, paying: 4000 }; // "open" lasts until the host presses Spin
 
 const ID = /^[A-Za-z0-9_-]{22}$/;
 const PLACE = /^\/place\/([A-Za-z0-9_-]{22})\/live$/;

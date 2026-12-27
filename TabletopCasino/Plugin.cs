@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -49,7 +50,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Table = new RouletteTable(Configuration.Seat);
-        Sounds = new WorldSounds(Configuration);
+        Sounds = new WorldSounds(Configuration, Path.Combine(PluginInterface.AssemblyLocation.DirectoryName!, "Sounds"));
         Table.SeatChanged += () =>
         {
             Configuration.Seat = Table.Seat;

@@ -93,7 +93,7 @@ Up to 8 players at roulette and 5 at blackjack. The host can remove a player bet
 
 - On zero, the last two rows of the table above lose.
 - The host presses **Spin**. Everyone has 5 more seconds to bet, then bets are closed. **(my call)**
-- The wheel turns for about 8 seconds. Winnings show when the ball has landed.
+- The wheel turns for about 13 seconds. Winnings show when the ball has landed.
 
 ### Blackjack
 

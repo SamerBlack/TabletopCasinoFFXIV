@@ -10,7 +10,7 @@ using TabletopCasino.Core;
 namespace TabletopCasino.World;
 
 // Lets tables be heard from where they stand, as loud as the game's own sound effects
-public sealed partial class WorldSounds(Configuration configuration) : IDisposable
+public sealed partial class WorldSounds(Configuration configuration, string folder) : IDisposable
 {
     private const float WhilePlaying = 0.45f; // other tables, while this player sits at one
     private const float Own = 0.55f; // at least, for what this player does at their own table
@@ -29,17 +29,30 @@ public sealed partial class WorldSounds(Configuration configuration) : IDisposab
     private readonly Mixer mixer = new();
     private Speakers? speakers;
     private readonly Dictionary<string, Heard> tables = [];
-    private readonly Task<float[][][]> library = Task.Run(() => Enum.GetValues<CasinoSound>().Select(sound => Enumerable.Range(0, SoundMaker.Takes).Select(take => SoundMaker.Make(sound, take)).ToArray()).ToArray());
+    private readonly Task<SoundFiles> files = Task.Run(() => ReadFiles(folder));
+    private Task<float[][][]>? making;
     private int last;
     private float gameVolume;
     private double looked;
 
     private float Volume => configuration.Sounds ? configuration.SoundVolume * gameVolume : 0;
 
+    private static SoundFiles ReadFiles(string folder)
+    {
+        var files = SoundFiles.Read(folder);
+        foreach (var name in files.Broken)
+            Plugin.Log.Warning($"Can't read the sound {name}");
+        return files;
+    }
+
+    private Task<float[][][]> Library => making ??= files.ContinueWith(read =>
+        Enum.GetValues<CasinoSound>().Select(sound => Enumerable.Range(0, SoundMaker.Takes).Select(take => SoundMaker.Make(sound, take, read.Result)).ToArray()).ToArray());
+
     // Call every frame. mine: the table where this player sits
     public void Update(IEnumerable<ShownTable> shown, string? mine, string me)
     {
         LookAtGame();
+        _ = Library; // so that it is ready in time
         var here = new HashSet<string>();
         if (WorldTables.Allowed && Plugin.ObjectTable.LocalPlayer is { } player)
             foreach (var table in shown)
@@ -84,7 +97,7 @@ public sealed partial class WorldSounds(Configuration configuration) : IDisposab
         // Made for this one spin, in a moment. It then starts as far in as the ball is.
         Task.Run(() =>
         {
-            var samples = SoundMaker.Spin(spin.Result, (int)(spin.Start * 1000));
+            var samples = SoundMaker.Spin(spin.Result, (int)(spin.Start * 1000), files.Result);
             mixer.Play(samples, loud, side, RouletteTable.Now - spin.Start, rolling);
             Wake();
         });
@@ -95,11 +108,11 @@ public sealed partial class WorldSounds(Configuration configuration) : IDisposab
 
     private void Play(CasinoSound sound, float loud, float side, double wait = 0)
     {
-        if (loud <= 0.001f || !library.IsCompletedSuccessfully)
+        if (loud <= 0.001f || !Library.IsCompletedSuccessfully)
             return;
         // Never the same take twice in a row
         last = (last + Random.Shared.Next(1, SoundMaker.Takes)) % SoundMaker.Takes;
-        mixer.Play(library.Result[(int)sound][last], loud, side, -wait);
+        mixer.Play(Library.Result[(int)sound][last], loud, side, -wait);
         Wake();
     }
 

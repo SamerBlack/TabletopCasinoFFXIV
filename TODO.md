@@ -12,6 +12,7 @@
 - [ ] Practice guests also open a high roller table when that is chosen
 - [ ] Choosing a chip, putting it on cloth, putting it on another chip and taking it back all sound different
 - [ ] **Spin**: a bell for last bets, the ball rolls and slows, ticks past the gold pieces, and the hops are heard exactly when they are seen
+- [ ] The spin takes 13 seconds. The ball slows down to a crawl before it drops, and hops five times. Exciting, or too long?
 - [ ] After the spin: the rake for losing chips, a payout when someone wins, and a short tune when I win
 - [ ] Someone asks for a seat: two knocks
 - [ ] Sounds come from the table's side when the camera turns, and fade when walking away

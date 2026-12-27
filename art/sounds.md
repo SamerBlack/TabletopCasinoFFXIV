@@ -1,0 +1,24 @@
+# Sounds to generate
+
+Made with ChatGPT's sound generation (or Codex, which has the same). In ChatGPT: a paid plan, **Work** with higher reasoning, one request per sound. Save the files in `TabletopCasino/Sounds/` under the names below (`.wav` or `.mp3`), then build. A sound without a file is made in code instead.
+
+The start and the loudness are evened out by the add-on, so only the sound itself matters. For more variety, make several: `chip-on-chip-1`, `chip-on-chip-2` and so on.
+
+Put this before every request:
+
+> Generate one sound effect. A single isolated sound, recorded close with a studio microphone in a quiet, carpeted, private casino room: warm, dry, realistic, natural dynamics. No music, no voices, no crowd, no slot machines, no hum or background noise, no cinematic whoosh, no reverb tail. It starts at once and ends in silence.
+
+| File | Length | Description |
+|---|---|---|
+| `chip-on-cloth-1` to `-3` | 0.5 s | One heavy 14 gram clay casino chip placed flat by hand on thick wool felt stretched over a padded wooden table. A soft, low, muted thud with only a faint ceramic tick on top. Gentle and confident, not dropped. |
+| `chip-on-chip-1` to `-4` | 0.5 s | One heavy clay casino chip set down on top of a short stack of the same chips. A crisp, dense, dry ceramic click, then one or two tiny, quicker settling taps as it comes to lie flat. Not metallic, not plastic, not a coin. |
+| `chip-up-1` to `-3` | 0.5 s | Two clay casino chips lifted off a felt table by fingertips: a very short, soft brush of fabric, then a light ceramic clink as the chips touch in the hand. |
+| `sweep-1`, `sweep-2` | 1.3 s | A roulette dealer sweeps a loose pile of about twenty clay chips across felt with a wooden rake: a smooth fabric slide with many small ceramic chips clattering and tumbling together, busiest in the middle, then gathering into a heap and stopping. |
+| `payout-1`, `payout-2` | 1.3 s | A dealer pays a winning bet: a stack of eight clay chips cut down quickly and evenly onto felt, a fast rhythmic run of ceramic clicks, then the full stack slid forward over the cloth and stopping with one soft click. |
+| `win` | 1.5 s | A small, elegant win chime: four soft notes rising quickly on a celesta and a small glass bell, warm and refined like an expensive private casino. Not a slot machine jingle, not a video game coin. It fades out naturally. |
+| `bell` | 2 s | One single tap on a small polished brass desk bell, calm and clear, with a warm ring that fades away. It is a dealer's signal for last bets. One ring only. |
+| `knock` | 0.6 s | Two polite, soft knocks of a knuckle on thick polished wood, evenly spaced. |
+| `ball-roll` | 8 s | The small hard white ball of a roulette wheel rolling steadily and fast around the polished wooden rim: a smooth, continuous, hollow, whirring wood roll with a fine grainy texture and a slight pulse on every turn. Constant speed and constant loudness from the first moment to the last. The ball never slows, never drops, never bounces and never clicks. This one is a steady loop, so it doesn't end in silence. |
+| `ball-tick-1` to `-3` | 0.4 s | A small hard roulette ball glances once off a little metal diamond on the slope of a wooden roulette wheel: one bright, tiny, hard tick with a very short metallic ring. |
+| `ball-bounce-1` to `-4` | 0.5 s | A small hard roulette ball lands once on the thin metal walls between the pockets of a roulette wheel: a sharp, woody, hollow clack, then three or four tiny, fast rattling ticks as it skips over the walls. One landing only. |
+| `ball-rest` | 0.6 s | A small hard roulette ball drops into its pocket and stops: a short wooden clack, two or three quick, ever smaller rattles between the pocket walls, then still. |

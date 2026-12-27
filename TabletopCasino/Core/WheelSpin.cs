@@ -10,19 +10,20 @@ public readonly record struct BallSpot(float Rotor, float Angle, float Radius, f
 // One spin, worked out from the time and the result alone, so everyone who watches sees the same
 public static class WheelSpin
 {
-    public const double Land = 8, Stop = 12; // seconds until the ball lies still, and until the wheel does
+    public const double Land = 13, Stop = 18; // seconds until the ball lies still (the server's "rolling"), and until the wheel does
     public const float BallSize = 0.012f;
 
     // The path a ball can roll on: distance from the middle, height. TableShapes makes the wheel from the same numbers.
     public const float TrackEdge = 0.352f, TrackHeight = 0.068f, RingEdge = 0.262f, RingHeight = 0.036f;
     public const float PocketEdge = 0.212f, PocketTop = 0.030f, PocketEnd = 0.165f, PocketFloor = 0.016f;
 
-    private const int WheelTurns = 3;
+    private const int WheelTurns = 4;
     public const double InHand = 0.4; // the dealer has the ball
-    private const float BallTurns = 0.115f; // times the square of the seconds left
+    // Turns per second against the wheel: Slowing for each second left, and Rolling until it gets caught in the last Caught seconds
+    private const float Slowing = 0.1f, Rolling = 0.4f, Caught = 1.2f;
     private const float OnTrack = TrackEdge - BallSize, InPocket = 0.19f;
-    public const double LeavesTrack = 2.8, Bounces = 1.2; // seconds left
-    public const int Hops = 3;
+    public const double LeavesTrack = 3.6, Bounces = 2; // seconds left
+    public const int Hops = 5;
 
     // Clockwise, as on every wheel with one zero
     public static readonly IReadOnlyList<int> Order =
@@ -46,7 +47,7 @@ public static class WheelSpin
         var part = (float)Math.Clamp(seconds / Stop, 0, 1);
         var rotor = WheelTurns * MathF.Tau * part * part * (3 - 2 * part); // whole turns, so every spin starts from the same place
         var left = (float)Math.Clamp(Land - seconds, 0, Land);
-        var angle = rotor + PocketAngle(result) + MathF.Tau * BallTurns * left * left;
+        var angle = rotor + PocketAngle(result) + MathF.Tau * (Slowing / 2 * left * left + Rolling * (left - Caught * (1 - MathF.Exp(-left / Caught))));
         var (radius, height) = Path(left);
         return new BallSpot(rotor, angle, radius, height + BallSize, seconds >= InHand);
     }

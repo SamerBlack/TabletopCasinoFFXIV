@@ -52,7 +52,7 @@ Names of bets: one to six numbers from low to high with `-` between them (`17`, 
 |---|---|---|
 | `open` | until the host presses Spin | Bets are taken |
 | `closing` | 5 seconds | Bets are still taken |
-| `rolling` | 8 seconds | `result` is the number, drawn when this phase began. In every other phase it is null |
+| `rolling` | 13 seconds | `result` is the number, drawn when this phase began. In every other phase it is null |
 | `paying` | 4 seconds | The number is in `last`, and the round has been paid |
 
 - `last`: up to 10 numbers, newest first.

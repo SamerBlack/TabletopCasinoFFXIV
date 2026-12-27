@@ -46,14 +46,47 @@ public class SoundTests
         Save("spin.wav", spin);
         Assert.All(spin, s => Assert.InRange(s, -0.81f, 0.81f));
         Assert.True(Strength(spin, 0, 0.35) < 0.1f * Strength(spin, 0.6, 1.2)); // still in the hand
-        Assert.True(Strength(spin, 0.6, 1.2) > 1.5f * Strength(spin, 4, 4.6)); // it slows down
+        Assert.True(Strength(spin, 0.6, 1.2) > 1.5f * Strength(spin, 7, 7.6)); // it slows down
         // Each hop is heard as it lands, and then it lies still
         for (var hop = 0; hop < WheelSpin.Hops; hop++)
         {
             var at = WheelSpin.Land - WheelSpin.Bounces * (WheelSpin.Hops - hop) / WheelSpin.Hops;
             Assert.True(Strength(spin, at, at + 0.03) > 2 * Strength(spin, at - 0.05, at - 0.005), $"{hop}");
         }
-        Assert.True(Strength(spin, 9, 10) < 0.05f * Strength(spin, WheelSpin.Land - 0.8, WheelSpin.Land - 0.7));
+        Assert.True(Strength(spin, WheelSpin.Land + 1, WheelSpin.Land + 2) < 0.05f * Strength(spin, WheelSpin.Land - 0.8, WheelSpin.Land - 0.7));
+    }
+
+    [Fact]
+    public void Files_replace_what_is_made_in_code()
+    {
+        var folder = Directory.CreateTempSubdirectory("casino-sounds");
+        try
+        {
+            // Half a second of nothing, then a tone
+            var tone = Enumerable.Range(0, SoundMaker.Rate).Select(i => i < SoundMaker.Rate / 2 ? 0 : 0.2f * MathF.Sin(i * 0.05f)).ToArray();
+            foreach (var name in new[] { "bell", "chip-up-1", "chip-up-2", "ball-roll", "ball-bounce-1", "ball-rest" })
+                Save(Path.Combine(folder.FullName, name + ".wav"), tone);
+            File.WriteAllText(Path.Combine(folder.FullName, "knock.wav"), "not a sound");
+            var files = SoundFiles.Read(folder.FullName);
+            Assert.Equal(["knock.wav"], files.Broken);
+
+            var bell = SoundMaker.Make(CasinoSound.Bell, 0, files);
+            Assert.InRange(bell.Length, SoundMaker.Rate * 0.49, SoundMaker.Rate * 0.51); // the silence is gone
+            Assert.Equal(0.45f, bell.Max(MathF.Abs), 0.01f);
+            Assert.Equal(bell, SoundMaker.Make(CasinoSound.Bell, 3, files));
+            Assert.NotEqual(SoundMaker.Make(CasinoSound.ChipUp, 0, files).Length, SoundMaker.Make(CasinoSound.ChipUp, 1, files).Length);
+            Assert.Equal(SoundMaker.Make(CasinoSound.Knock, 0), SoundMaker.Make(CasinoSound.Knock, 0, files));
+
+            var spin = SoundMaker.Spin(17, 1, files);
+            Assert.NotEqual(SoundMaker.Spin(17, 1), spin);
+            Assert.All(spin, s => Assert.InRange(s, -0.81f, 0.81f));
+            Assert.True(Strength(spin, 0.6, 1.2) > 1.5f * Strength(spin, 7, 7.6));
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+        Assert.Empty(SoundFiles.Read(folder.FullName).Broken); // no folder is fine
     }
 
     [Fact]
