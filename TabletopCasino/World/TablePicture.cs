@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using TabletopCasino.Core;
 using TerraFX.Interop.Windows;
@@ -53,6 +54,11 @@ public static class TablePicture
         {
             var (left, top) = PrintPlan.NumberPixels(number);
             Text(pixels, $"{number}", left + PrintPlan.NumberWide / 2, top + PrintPlan.NumberHigh / 2, PrintPlan.NumberWide - 10, 62, Ivory, false);
+        }
+        foreach (var (i, value) in Pile.Values.Index())
+        {
+            var (left, top) = PrintPlan.ChipPixels(i);
+            Text(pixels, Pile.Short(value), left + PrintPlan.ChipSize / 2, top + PrintPlan.ChipSize / 2, PrintPlan.ChipSize - 14, 92, i == TableShapes.GoldChip ? Black : Ivory, false);
         }
         return pixels;
     }

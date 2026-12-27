@@ -48,7 +48,7 @@ public sealed unsafe class TableRenderer : IDisposable
     }
 
     internal readonly record struct Part(uint Count, uint FirstIndex, int FirstVertex);
-    internal sealed record Model(Part Table, Part Leg, Part Bowl, Part Rotor, Part[] Chips);
+    internal sealed record Model(Part Table, Part Leg, Part Bowl, Part Rotor, Part[] Chips, Part[] Tens); // by value: one chip, and ten on each other
 
     // What takes long to make and needs no graphics card. Make it in the background, or the game stands still for a second.
     public sealed class Prepared
@@ -60,6 +60,7 @@ public sealed unsafe class TableRenderer : IDisposable
         internal readonly List<Vertex> Vertices = [];
         internal readonly List<int> Indices = [];
         internal readonly Part Ball, Shadow;
+        internal readonly Part[] Discs;
         internal readonly Model Classic, HighRoller;
 
         public Prepared()
@@ -68,10 +69,11 @@ public sealed unsafe class TableRenderer : IDisposable
             HighRoller = AddModel(TableLook.HighRoller);
             Ball = Add(TableShapes.Ball());
             Shadow = Add(TableShapes.Shadow());
+            Discs = TableShapes.PlayerColors.Select(color => Add(TableShapes.Disc(color))).ToArray();
         }
 
         private Model AddModel(TableLook look) => new(Add(TableShapes.Table(look)), Add(TableShapes.Leg(look)), Add(TableShapes.Bowl(look)), Add(TableShapes.Rotor(look)),
-            TableShapes.PlayerColors.Select(color => Add(TableShapes.PlayerChip(color, look))).ToArray());
+            Pile.Values.Select((_, i) => Add(TableShapes.Chips(i, 1, look))).ToArray(), Pile.Values.Select((_, i) => Add(TableShapes.Chips(i, 10, look))).ToArray());
 
         private Part Add(Mesh mesh)
         {
@@ -466,6 +468,7 @@ public sealed unsafe class TableRenderer : IDisposable
 
     private const float ChipSize = 1.2f; // a little larger than the bank's, to be seen from where the players stand
     private readonly Part ball, shadow;
+    private readonly Part[] discs;
     private readonly Model classic, highRoller;
 
     private int width, height;
@@ -546,7 +549,7 @@ public sealed unsafe class TableRenderer : IDisposable
             fixed (ID3D11ShaderResourceView** p = &probeView) Check(device->CreateShaderResourceView((ID3D11Resource*)probe, null, p));
             Own(probeView);
 
-            (classic, highRoller, ball, shadow) = (prepared.Classic, prepared.HighRoller, prepared.Ball, prepared.Shadow);
+            (classic, highRoller, ball, shadow, discs) = (prepared.Classic, prepared.HighRoller, prepared.Ball, prepared.Shadow, prepared.Discs);
             vertices = MakeBuffer<Vertex>(CollectionsMarshal.AsSpan(prepared.Vertices), D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER);
             indices = MakeBuffer<int>(CollectionsMarshal.AsSpan(prepared.Indices), D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER);
             constants = MakeBuffer<Constants>([default], D3D11_BIND_FLAG.D3D11_BIND_CONSTANT_BUFFER);
@@ -739,13 +742,22 @@ public sealed unsafe class TableRenderer : IDisposable
             DrawPart(model.Bowl, Place(placed, middle), tint, 0.02f);
             DrawPart(model.Rotor, Matrix4x4.CreateRotationY(-(placed.Ball?.Rotor ?? 0)) * Place(placed, middle), tint, 0.02f);
             foreach (var stack in placed.Chips ?? [])
-                for (var i = stack.Below; i < stack.Below + stack.Count; i++)
-                {
-                    // Nobody stacks chips perfectly
-                    var (askewX, askewZ) = MathF.SinCos(i * 2.4f + stack.X * 90);
-                    var at = new Vector3(stack.X + askewX * 0.0008f, RouletteLayout.TopY + 0.0025f + i * TableShapes.ChipHeight * ChipSize, stack.Z + askewZ * 0.0008f);
-                    DrawPart(model.Chips[stack.Color % model.Chips.Length], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(i * 1.3f) * Place(placed, at), tint, 0.02f);
-                }
+            {
+                var bottom = RouletteLayout.TopY + 0.0025f + (stack.Below * TableShapes.ChipHeight + stack.Nth * TableShapes.DiscHeight) * ChipSize;
+                DrawPart(discs[stack.Color % discs.Length], Matrix4x4.CreateScale(ChipSize) * Place(placed, new Vector3(stack.X, bottom, stack.Z)), tint, 0.02f);
+                bottom += TableShapes.DiscHeight * ChipSize;
+                // The largest at the bottom. Tens at once, so that high towers cost little.
+                var i = 0;
+                for (var value = stack.Chips.Length - 1; value >= 0; value--)
+                    for (int left = stack.Chips[value], some; left > 0; left -= some, i += some)
+                    {
+                        some = left >= 10 ? 10 : 1;
+                        // Not quite straight, but the value can still be read
+                        var (askewX, askewZ) = MathF.SinCos(i * 2.4f + stack.X * 90);
+                        var at = new Vector3(stack.X + askewX * 0.0008f, bottom + i * TableShapes.ChipHeight * ChipSize, stack.Z + askewZ * 0.0008f);
+                        DrawPart((some == 10 ? model.Tens : model.Chips)[value], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(askewX * 0.2f) * Place(placed, at), tint, 0.02f);
+                    }
+            }
             if (placed.Ball is not { Visible: true } spot)
                 continue;
             var (sin, cos) = MathF.SinCos(spot.Angle);

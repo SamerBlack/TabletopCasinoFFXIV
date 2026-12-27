@@ -50,7 +50,7 @@ There is a risk to the accounts of people who use this, and it can't be ruled ou
 
 One table per host. Nobody is made to sit or move: people stand around it. **(my call)**
 
-**Play chips** is for practice. The bank is "the House", the one who opened the table can play too, everyone starts with 10,000 chips, and nobody owes anything. **(my call)**
+**Play chips** is for practice. The bank is "the House", the one who opened the table can play too, everyone starts with 100,000,000 in chips, and nobody owes anything. **(my call)**
 
 ### Joining
 
@@ -73,7 +73,7 @@ Up to 8 players at roulette and 5 at blackjack. The host can remove a player bet
 | +--+----------------------------------------+-----+ |
 |    | 1st 12 | 2nd 12 | 3rd 12 |                    |
 |    | 1-18 | Even | Red | Black | Odd | 19-36 |      |
-| Chip: [1k] [10k] [100k]   [Undo] [Clear] [Repeat]   |
+| (1K) (5K) (25K) (50K) (100K) (1M) [Undo] [Clear] [Repeat]   |
 | Your bets: 30,000 gil     You owe Alice 250,000     |
 +-----------------------------------------------------+
 ```
@@ -117,7 +117,7 @@ Up to 8 players at roulette and 5 at blackjack. The host can remove a player bet
 ### The table in the world
 
 - Roulette: a low table, 0.54 yalms high (the legs were halved after the first look in game), with a padded black edge, dark wood and gold. It has the betting field, chips, and a wheel with a ball. Blackjack: a half-round table with cards and chips. **(my call)**
-- Chips have a color per player at roulette, so everyone sees whose bet is whose.
+- Chips have a color per value, with the value on them: 1K red, 5K blue, 25K green, 50K black, 100K purple, 1M gold. A disc under them in the player's color says whose they are.
 - Characters and walls hide the table, and game menus stay on top, as with the chess board.
 - It is for looking only. You play in the window.
 

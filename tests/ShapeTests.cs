@@ -9,7 +9,7 @@ public class ShapeTests
     public static IEnumerable<object[]> Shapes() => new (string, Func<Mesh>)[] { ("ball", TableShapes.Ball), ("shadow", TableShapes.Shadow) }.Concat(
         new[] { TableLook.Classic, TableLook.HighRoller }.SelectMany(look => new (string, Func<Mesh>)[]
         {
-            ("table", () => TableShapes.Table(look)), ("leg", () => TableShapes.Leg(look)), ("bowl", () => TableShapes.Bowl(look)), ("rotor", () => TableShapes.Rotor(look)), ("chip", () => TableShapes.PlayerChip(Vector4.One, look)),
+            ("table", () => TableShapes.Table(look)), ("leg", () => TableShapes.Leg(look)), ("bowl", () => TableShapes.Bowl(look)), ("rotor", () => TableShapes.Rotor(look)), ("chip", () => TableShapes.Chips(0, 1, look)), ("chips", () => TableShapes.Chips(5, 10, look)), ("disc", () => TableShapes.Disc(Vector4.One)),
         })).Select(s => new object[] { s.Item1, s.Item2 });
 
     [Theory]

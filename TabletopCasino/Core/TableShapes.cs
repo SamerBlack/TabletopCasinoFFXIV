@@ -21,9 +21,11 @@ public static class TableShapes
 
     private static readonly Vector4 Gold = Rgb(0xe0ab45), Ivory = Rgb(0xf4efe2);
     private static readonly Vector4 Red = Rgb(0xa3161b), Black = Rgb(0x141417), Green = Rgb(0x0f7a45);
-    private static readonly Vector4[] ChipColors = [Rgb(0x8e1b22), Rgb(0x1d2f6f), Rgb(0x14603c), Rgb(0x1a1a1d), Rgb(0x55256b), Rgb(0xb5651d)];
+    // In the order of Pile.Values: 1K red, 5K blue, 25K green, 50K black, 100K purple, 1M gold
+    public static readonly Vector4[] ChipColors = [Rgb(0xb0161f), Rgb(0x1f4fb0), Rgb(0x12703f), Rgb(0x1a1a1d), Rgb(0x6b2a86), Rgb(0xe0a92e)];
+    public const int GoldChip = 5;
 
-    // One for each player at a table
+    // One for each player at a table, for the disc under their chips
     public static readonly Vector4[] PlayerColors = [Rgb(0x1f4fb0), Rgb(0xb5651d), Rgb(0x6b2a86), Rgb(0x1c8a8a), Rgb(0xa3161b), Rgb(0x2a2a2e), Rgb(0xb03a7a), Rgb(0x6f7a1f)];
 
     // Where the legs stand. The numbers in a Vector4 about legs are in this order.
@@ -134,9 +136,10 @@ public static class TableShapes
             if (look.Rich && column >= 9)
                 continue; // for the plaques
             var at = new Vector3((left + right) / 2 + (column - (columns - 1) / 2f) * apart, TopY + 0.008f, (top + bottom) / 2 + (row - 0.5f) * apart);
+            var value = column / 3 + (look.Rich ? 3 : 0); // the high rollers' bank only shows the largest
             var count = 5 + (i * 7 + row * 3) % 6;
             for (var chip = 0; chip < count; chip++)
-                Chip(mesh, at + new Vector3(0, chip * ChipHeight, 0), ChipColors[column / 3], look.ChipMarks, i * 1.7f + chip * 2.4f, chip == count - 1);
+                Chip(mesh, at + new Vector3(0, chip * ChipHeight, 0), value, look, i * 1.7f + chip * 2.4f, chip == count - 1);
         }
         // Plaques of mother-of-pearl in gold, for amounts that no chip is good enough for
         for (var i = 0; look.Rich && i < 12; i++)
@@ -159,20 +162,34 @@ public static class TableShapes
         mesh.Box(at + new Vector3(-0.009f, 0.001f, -0.0055f), at + new Vector3(0.009f, thick + 0.0007f, 0.0055f), Gold, Surface.Metal);
     }
 
-    // One chip of a player, with its middle at 0, 0, 0
-    public static Mesh PlayerChip(Vector4 color, TableLook look)
+    // This many chips on each other, with their middle at 0, 0, 0. value: which of Pile.Values
+    public static Mesh Chips(int value, int count, TableLook look)
     {
         var mesh = new Mesh();
-        Chip(mesh, Vector3.Zero, color, look.ChipMarks, 0, true);
+        for (var i = 0; i < count; i++)
+        {
+            // Nobody stacks chips perfectly
+            var (x, z) = i == count - 1 ? (0, 0) : MathF.SinCos(i * 2.4f);
+            Chip(mesh, new Vector3(x * 0.0006f, i * ChipHeight, z * 0.0006f), value, look, (count - 1 - i) * 1.3f, i == count - 1);
+        }
         return mesh;
     }
 
-    public const float ChipHeight = 0.0062f;
-    private const float ChipRadius = 0.0205f;
-
-    // Marks on the edge, and gold in the middle. The top is only needed where it shows.
-    private static void Chip(Mesh mesh, Vector3 at, Vector4 color, Vector4 marks, float turn, bool top)
+    // The thin disc under someone's chips, in their color, because the chips themselves say what they are worth
+    public static Mesh Disc(Vector4 color)
     {
+        var mesh = new Mesh();
+        mesh.Spin([new(DiscRadius, 0), new(DiscRadius, DiscHeight), new(0, DiscHeight)], color, Surface.Label, 32);
+        return mesh;
+    }
+
+    public const float ChipHeight = 0.0062f, DiscHeight = 0.0022f;
+    private const float ChipRadius = 0.0205f, DiscRadius = 0.0245f, Middle = 0.0150f, Ring = 0.0162f;
+
+    // Marks on the edge, and the value inside a gold ring. The value always reads from the players' side. The top is only needed where it shows.
+    private static void Chip(Mesh mesh, Vector3 at, int value, TableLook look, float turn, bool top)
+    {
+        var (color, marks, print) = (ChipColors[value], value == GoldChip ? Ivory : look.ChipMarks, PrintPlan.Chip(value));
         const int sides = 24;
         for (var i = 0; i < sides; i++)
         {
@@ -186,9 +203,15 @@ public static class TableShapes
             mesh.Quad(P(a, ChipRadius, shoulder), P(b, ChipRadius, shoulder), P(b, inset, ChipHeight), P(a, inset, ChipHeight), Vector3.Normalize(outwards + Vector3.UnitY), paint, Surface.Label);
             if (!top)
                 continue;
-            mesh.Quad(P(a, inset, ChipHeight), P(b, inset, ChipHeight), P(b, 0.0145f, ChipHeight), P(a, 0.0145f, ChipHeight), Vector3.UnitY, paint, Surface.Label);
-            mesh.Quad(P(a, 0.0145f, ChipHeight), P(b, 0.0145f, ChipHeight), P(b, 0.0125f, ChipHeight), P(a, 0.0125f, ChipHeight), Vector3.UnitY, Gold, Surface.Metal);
-            mesh.Quad(P(a, 0.0125f, ChipHeight), P(b, 0.0125f, ChipHeight), at + new Vector3(0, ChipHeight, 0), at + new Vector3(0, ChipHeight, 0), Vector3.UnitY, color, Surface.Label);
+            mesh.Quad(P(a, inset, ChipHeight), P(b, inset, ChipHeight), P(b, Ring, ChipHeight), P(a, Ring, ChipHeight), Vector3.UnitY, paint, Surface.Label);
+            mesh.Quad(P(a, Ring, ChipHeight), P(b, Ring, ChipHeight), P(b, Middle, ChipHeight), P(a, Middle, ChipHeight), Vector3.UnitY, value == GoldChip ? Dim(Gold, 0.45f) : Gold, Surface.Metal);
+            var first = mesh.Vertices.Count;
+            foreach (var spot in (ReadOnlySpan<Vector3>)[P(a, Middle, ChipHeight), P(b, Middle, ChipHeight), P(0, 0, ChipHeight)])
+            {
+                var part = new Vector2(spot.X - at.X, spot.Z - at.Z) / (2 * Middle) + new Vector2(0.5f);
+                mesh.Vertices.Add(new Vertex(spot, Vector3.UnitY, color, Surface.Label, new Vector2(float.Lerp(print.X, print.Z, part.X), float.Lerp(print.Y, print.W, part.Y))));
+            }
+            mesh.Indices.AddRange([first, first + 1, first + 2]);
         }
     }
 

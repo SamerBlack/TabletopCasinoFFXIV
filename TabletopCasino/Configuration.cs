@@ -14,17 +14,13 @@ public class Configuration : IPluginConfiguration
     // The open table, so a crash doesn't lose it. Holds a key: never show or log it.
     public Seat? Seat { get; set; }
 
-    public int Chip { get; set; } = 10; // the size chosen last
-    public long GilChip { get; set; }
-    public long HighRollerChip { get; set; }
+    public long Chip { get; set; } = 1000; // the one chosen last
 
     // For opening a table, as chosen last
     public bool OpenGil { get; set; }
-    public int Low { get; set; } = 1000;
-    public int High { get; set; } = 100_000;
+    public long Low { get; set; } = 1000;
+    public long Limit { get; set; } = RouletteGame.NoLimit; // the most one player may bet in a round
     public bool HighRoller { get; set; }
-    public int HighRollerLow { get; set; } = 10_000;
-    public int HighRollerHigh { get; set; } = 1_000_000;
     public bool OthersCanWatch { get; set; } = true;
 
     public bool ShowTables { get; set; } = true; // other people's

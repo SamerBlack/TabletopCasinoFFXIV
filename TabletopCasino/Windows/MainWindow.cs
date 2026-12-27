@@ -123,47 +123,53 @@ public sealed class MainWindow : Window
         if (ImGui.RadioButton("High roller table", roller))
             (configuration.HighRoller, changed) = (true, true);
         roller = configuration.HighRoller;
-        var (low, high) = roller ? (configuration.HighRollerLow, configuration.HighRollerHigh) : (configuration.Low, configuration.High);
+        var lows = RouletteGame.Lows(roller);
+        var low = lows.Contains(configuration.Low) ? configuration.Low : lows[0];
+        long[] limits = [RouletteGame.NoLimit, .. lows.Where(v => v >= low)];
+        var limit = limits.Contains(configuration.Limit) ? configuration.Limit : RouletteGame.NoLimit;
         if (configuration.OpenGil)
         {
-            var least = roller ? RouletteGame.HighRollerLow : 1;
-            var lowChanged = Amount("Lowest bet", ref low, least);
-            var highChanged = Amount("Most per player in one round", ref high, least);
-            if (lowChanged || highChanged)
-            {
-                // The one that was typed wins
-                (low, high, changed) = (highChanged ? Math.Min(low, high) : low, highChanged ? high : Math.Max(low, high), true);
-                if (roller)
-                    (configuration.HighRollerLow, configuration.HighRollerHigh) = (low, high);
-                else
-                    (configuration.Low, configuration.High) = (low, high);
-            }
-            ImGui.TextWrapped($"You are the bank and don't bet. Bets from {Money(low)} to {Money(high)} gil. With {RouletteGame.Seats} players, the most you could lose in one round is {Money(RouletteGame.Seats * 35L * high)} gil.");
+            if (Choose("Smallest chip", ref low, lows))
+                (configuration.Low, changed) = (low, true);
+            if (Choose("Most per player in one round", ref limit, limits))
+                (configuration.Limit, changed) = (limit, true);
+            ImGui.TextWrapped("You are the bank and don't bet.");
+            if (limit == RouletteGame.NoLimit)
+                ImGui.TextColored(Warning, "Without a limit you could owe more gil than you have: 1,000,000 on one number wins 35,000,000.");
+            else
+                ImGui.TextWrapped($"With {RouletteGame.Seats} players, the most you could lose in one round is {Money(RouletteGame.Seats * 35 * limit)} gil.");
             ImGui.TextColored(Warning, Trust);
         }
         else
-            ImGui.TextWrapped($"For practice. Everyone starts with {(roller ? "1,000,000" : "10,000")} chips, you play too, and nobody owes anything.");
+            ImGui.TextWrapped($"For practice. Everyone starts with {Money(RouletteGame.StartChips)} in chips, you play too, and nobody owes anything.");
         if (roller)
-            ImGui.TextWrapped("Midnight blue velvet, black lacquer and gold. Bets start at 10,000.");
+            ImGui.TextWrapped("Midnight blue velvet, black lacquer and gold. The smallest chip is 25,000.");
         var watch = configuration.OthersCanWatch;
         if (ImGui.Checkbox("Others nearby can watch", ref watch))
             (configuration.OthersCanWatch, changed) = (watch, true);
         if (changed)
             configuration.Save();
         if (Button("Open a roulette table in front of me", table.CanOpen && WorldTables.Allowed) && FindSpot() is { } spot)
-            table.Open(spot, configuration.OpenGil, low, high, configuration.OthersCanWatch, roller);
+            table.Open(spot, configuration.OpenGil, low, limit, configuration.OthersCanWatch, roller);
     }
 
     private const string Trust = "Bets are on trust. The add-on can't make anyone pay.";
 
-    private static bool Amount(string label, ref int value, int least)
+    private static bool Choose(string label, ref long value, IEnumerable<long> values)
     {
+        static string Name(long value) => value == RouletteGame.NoLimit ? "No limit" : Money(value);
         ImGui.SetNextItemWidth(130 * ImGuiHelpers.GlobalScale);
-        if (!ImGui.InputInt(label, ref value, 0, 0))
+        if (!ImGui.BeginCombo(label, Name(value)))
             return false;
-        value = Math.Clamp(value, least, (int)RouletteTable.MostAtOnce);
-        return true;
+        var chosen = false;
+        foreach (var option in values)
+            if (ImGui.Selectable(Name(option), option == value))
+                (value, chosen) = (option, true);
+        ImGui.EndCombo();
+        return chosen;
     }
+
+    public static string Limits(long low, long high) => high == RouletteGame.NoLimit ? $"from {Money(low)}, no limit" : $"{Money(low)} to {Money(high)} per round";
 
     private void DrawNearby(RouletteTable table)
     {
@@ -194,7 +200,7 @@ public sealed class MainWindow : Window
             ImGui.TextDisabled("None at the moment.");
     }
 
-    public static string Rules(RouletteGame game) => $"{(game.HighRoller ? "high roller roulette" : "roulette")} {(game.Gil ? $"for gil, {Money(game.Low)} to {Money(game.High)} per round" : "with play chips")}";
+    public static string Rules(RouletteGame game) => $"{(game.HighRoller ? "high roller roulette" : "roulette")} {(game.Gil ? $"for gil, {Limits(game.Low, game.High)}" : "with play chips")}";
 
     private void DrawUnpaid(List<Unpaid> unpaid)
     {
@@ -299,13 +305,12 @@ public sealed class MainWindow : Window
         var cloth = RouletteLayout.Printed;
         var accounts = Accounts(game).ToList();
         var requests = plugin.Requests.ToList();
-        var rows = (table.Betting ? 3.4f : 1.4f) + accounts.Count + requests.Count + (game.Gil ? 1 : 0) + (Practice && table.IsHost ? 1 : 0);
+        var rows = (table.Betting ? 4.4f : 1.4f) + accounts.Count + requests.Count + (game.Gil ? 1 : 0) + (Practice && table.IsHost ? 1 : 0);
         var width = MathF.Min(room.X, (room.Y - rows * ImGui.GetFrameHeightWithSpacing()) * (cloth.Right - cloth.Left) / (cloth.Bottom - cloth.Top));
         width = MathF.Max(width, 300 * ImGuiHelpers.GlobalScale);
         var configuration = plugin.Configuration;
         var values = ChipStack.Values(game);
-        var chosen = game.HighRoller ? configuration.HighRollerChip : game.Gil ? configuration.GilChip : configuration.Chip;
-        var chip = values.Contains(chosen) ? chosen : values[0];
+        var chip = values.Contains(configuration.Chip) ? configuration.Chip : values[0];
         var stacks = ChipStack.Of(game, table.Seat!.Player, table.Bets);
         if (RouletteField.Draw(width, stacks, table.Bets, table.CanBet, chip, table.Me?.Seat ?? 0, game.Phase == Phase.Paying ? game.Last[0] : null, game.HighRoller) is { } bet)
             table.Place(bet.Name, chip);
@@ -341,23 +346,16 @@ public sealed class MainWindow : Window
     private void DrawBetting(RouletteTable table, RouletteGame game, IReadOnlyList<long> values, long chip)
     {
         var configuration = plugin.Configuration;
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("Chip:");
         foreach (var value in values)
         {
-            ImGui.SameLine();
-            if (!ImGui.RadioButton(Money(value), chip == value))
+            if (value != values[0])
+                ImGui.SameLine();
+            if (!RouletteField.ChipButton(ImGui.GetFrameHeight() * 1.9f, value, chip == value, value <= table.Free))
                 continue;
-            if (game.HighRoller)
-                configuration.HighRollerChip = value;
-            else if (game.Gil)
-                configuration.GilChip = value;
-            else
-                configuration.Chip = (int)value;
+            configuration.Chip = value;
             configuration.Save();
             plugin.Sounds.Play(CasinoSound.ChipUp);
         }
-        ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
         if (Button("Undo", table.CanUndo))
             table.Undo();
         ImGui.SameLine();
@@ -366,11 +364,10 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         if (Button("Repeat", table.CanRepeat))
             table.Repeat();
-
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted($"On the table: {Money(table.OnTable)}     {(game.Gil ? "You can still bet" : "Chips left")}: {Money(table.Free)}");
+        ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
+        ImGui.TextUnformatted($"On the table: {Money(table.OnTable)}{(game.High == RouletteGame.NoLimit ? "" : $"     {(game.Gil ? "You can still bet" : "Chips left")}: {Money(table.Free)}")}");
         if (!game.Gil && table.Ready && table.OnTable == 0 && table.Free < game.Low)
-            ImGui.TextColored(Warning, $"You are out of chips. {(table.IsHost ? "Close the table and open a new one" : "Leave and ask for a seat again")} to get {Money(game.StartChips)} again.");
+            ImGui.TextColored(Warning, $"You are out of chips. {(table.IsHost ? "Close the table and open a new one" : "Leave and ask for a seat again")} to get {Money(RouletteGame.StartChips)} again.");
     }
 
     private void DrawRequest(RouletteTable table, string player)

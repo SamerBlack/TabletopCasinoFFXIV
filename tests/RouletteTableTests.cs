@@ -46,43 +46,43 @@ public sealed class RouletteTableTests : IDisposable
     }
 
     private bool Has(params (string Name, long Chips)[] bets) =>
-        table.Me!.Bets.Count == bets.Length && bets.All(b => table.Me.Bets.GetValueOrDefault(b.Name) == b.Chips);
+        table.Me!.Bets.Count == bets.Length && bets.All(b => table.Me.Bets.GetValueOrDefault(b.Name) is { } chips && Pile.Amount(chips) == b.Chips);
 
     [ServerFact]
     public async Task A_whole_round()
     {
         await Open();
         Assert.Equal((Here.Position, Here.Rotation, Here.Legs), (table.Game!.Position, table.Game.Rotation, table.Game.Legs));
-        Assert.Equal((10000, 0, false), (table.Free, table.OnTable, table.CanRepeat));
+        Assert.Equal((100_000_000, 0, false), (table.Free, table.OnTable, table.CanRepeat));
 
-        // Every number with 10 and red with 100, clicked much faster than the server allows messages
+        // Every number with 1000 and red with 100,000, clicked much faster than the server allows messages
         for (var n = 0; n <= 36; n++)
-            table.Place($"{n}", 10);
-        table.Place("red", 100);
-        Assert.Equal((470, 9530), (table.OnTable, table.Free));
+            table.Place($"{n}", 1000);
+        table.Place("red", 100_000);
+        Assert.Equal((137_000, 99_863_000), (table.OnTable, table.Free));
         table.Spin(); // the bets go along, although they weren't sent yet
 
         await Until(() => table.Game!.Phase == Phase.Rolling, "rolling");
         Assert.Equal(38, table.Me!.Bets.Count);
         Assert.False(table.CanBet);
-        table.Place("17", 10);
-        Assert.Equal(470, table.OnTable);
+        table.Place("17", 1000);
+        Assert.Equal(137_000, table.OnTable);
         var (start, result) = table.Game!.Spin!.Value;
         Assert.InRange(RouletteTable.Now - start, 0, 1);
         Assert.Null(table.Outcome);
         Assert.Empty(table.Game.Last);
 
         await Until(() => table.Game!.Phase == Phase.Paying, "paid");
-        var net = 360 - 470 + (RouletteLayout.IsRed(result) ? 200 : 0);
+        var net = 36_000 - 137_000 + (RouletteLayout.IsRed(result) ? 200_000 : 0);
         Assert.Equal((result, net), table.Outcome);
-        Assert.Equal(10000 + net, table.Free);
+        Assert.Equal(100_000_000 + net, table.Free);
         Assert.Equal((start, result), table.Game.Spin); // the ball stays, and doesn't start again
         Assert.Equal(RouletteLayout.IsRed(result) ? 2 : 1, ChipStack.Of(table.Game, alice, table.Bets).Count);
 
         await Until(() => table.Game!.Phase == Phase.Open, "next round");
-        Assert.Equal((0, 10000 + net, false), (table.OnTable, table.Free, table.CanUndo));
+        Assert.Equal((0, 100_000_000 + net, false), (table.OnTable, table.Free, table.CanUndo));
         table.Repeat();
-        Assert.Equal(470, table.OnTable);
+        Assert.Equal(137_000, table.OnTable);
         await Until(() => table.Me!.Bets.Count == 38, "same bets again");
         table.Undo();
         Assert.Equal(0, table.OnTable);
@@ -93,21 +93,25 @@ public sealed class RouletteTableTests : IDisposable
     public async Task Undo_and_clear()
     {
         await Open();
-        table.Place("17-20", 50);
-        table.Place("17-20", 50);
-        table.Place("red", 10);
-        await Until(() => Has(("17-20", 100), ("red", 10)), "bets arrive");
+        table.Place("17-20", 1000);
+        table.Place("17-20", 1000);
+        table.Place("red", 25_000);
+        await Until(() => Has(("17-20", 2000), ("red", 25_000)), "bets arrive");
+        Assert.Equal([2, 0, 0, 0, 0, 0], table.Me!.Bets["17-20"]);
         table.Undo();
-        await Until(() => Has(("17-20", 100)), "one less");
+        await Until(() => Has(("17-20", 2000)), "one less");
         table.Clear();
         await Until(() => Has(), "nothing left");
         table.Undo(); // also brings back what was cleared
-        await Until(() => Has(("17-20", 100)), "back");
-        table.Place("red", 9901);
-        Assert.Equal(100, table.OnTable); // more than there is
-        table.Place("red", 9900);
-        await Until(() => Has(("17-20", 100), ("red", 9900)), "everything");
-        Assert.Equal(0, table.Free);
+        await Until(() => Has(("17-20", 2000)), "back");
+        table.Place("red", 2000); // there is no such chip
+        Assert.Equal(2000, table.OnTable);
+        for (var i = 0; i < 120; i++) // more than there is
+            table.Place("red", 1_000_000);
+        for (var i = 0; i < 300; i++) // as high as one likes
+            table.Place("17-20", 1000);
+        await Until(() => Has(("17-20", 302_000), ("red", 99_000_000)), "towers");
+        Assert.Equal([302, 0, 0, 0, 0, 0], table.Me!.Bets["17-20"]);
     }
 
     // Window and server must mean the same by every name
@@ -116,31 +120,31 @@ public sealed class RouletteTableTests : IDisposable
     {
         await Open();
         foreach (var bet in RouletteBets.All.Values)
-            table.Place(bet.Name, 10);
+            table.Place(bet.Name, 1000);
         await Until(() => table.Me!.Bets.Count == 157, "all of them");
         table.Spin();
         await Until(() => table.Game!.Phase == Phase.Paying, "paid");
         var number = table.Game!.Last[0];
         var won = RouletteBets.All.Values.Where(b => b.Numbers.Contains(number)).ToList();
         Assert.Equal(won.Select(b => b.Name).Order(), table.Me!.Won!.Bets.Order());
-        Assert.Equal(won.Sum(b => 10 + 10 * b.Pays), table.Me.Won.Back);
+        Assert.Equal(won.Sum(b => 1000 + 1000 * b.Pays), table.Me.Won.Back);
     }
 
     [ServerFact]
     public async Task The_table_is_still_there_after_a_crash()
     {
         await Open();
-        table.Place("17", 30);
-        await Until(() => Has(("17", 30)), "bet arrives");
+        table.Place("17", 5000);
+        await Until(() => Has(("17", 5000)), "bet arrives");
         var seat = table.Seat;
         table.Dispose();
         table = new RouletteTable(seat, TimeSpan.FromMilliseconds(50));
         Assert.True(table.Elsewhere);
         table.Connect(Server!, place, alice);
         await Until(() => table.Ready, "back at the table");
-        Assert.Equal(30, table.Bets["17"]);
-        table.Place("17", 30);
-        await Until(() => Has(("17", 60)), "betting goes on");
+        Assert.Equal(5000, Pile.Amount(table.Bets["17"]));
+        table.Place("17", 5000);
+        await Until(() => Has(("17", 10_000)), "betting goes on");
         table.Undo();
         table.Undo();
         await Until(() => Has(), "all taken back");
@@ -199,7 +203,7 @@ public sealed class RouletteTableTests : IDisposable
         await Until(() => table.State == LinkState.Offline, "offline");
         table.Open(Here);
         table.Spin();
-        table.Place("17", 10);
+        table.Place("17", 1000);
         table.Close();
         Assert.Null(table.Seat);
     }

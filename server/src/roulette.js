@@ -34,6 +34,10 @@ function makeBets() {
 
 export const BETS = makeBets();
 
+// The chips there are. A bet is how many of each, in this order.
+export const VALUES = [1000, 5000, 25_000, 50_000, 100_000, 1_000_000];
+export const worth = (chips) => chips.reduce((sum, count, i) => sum + count * VALUES[i], 0);
+
 // Every number is equally likely: 222 is six times 37, and the few bytes from there on are thrown away
 export function draw() {
   for (;;) {
@@ -42,7 +46,7 @@ export function draw() {
   }
 }
 
-// back: what the player gets, with the winning bets themselves in it. A bet on one number pays 35 to 1, on two 17 to 1, and so on.
+// bets: name and amount. back: what the player gets, with the winning bets themselves in it. A bet on one number pays 35 to 1, on two 17 to 1, and so on.
 export function settle(bets, number) {
   const won = Object.keys(bets).filter((name) => BETS.get(name).includes(number));
   return { back: won.reduce((sum, name) => sum + bets[name] * (36 / BETS.get(name).length), 0), bets: won };

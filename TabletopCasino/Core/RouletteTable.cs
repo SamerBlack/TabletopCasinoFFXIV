@@ -26,15 +26,15 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     public const long MostAtOnce = 999_999_999; // for one payment, as much as a character can carry
     private const double SendEvery = 0.15; // the server takes 10 messages a second
 
-    private static readonly Dictionary<string, long> NoBets = [];
+    private static readonly Dictionary<string, int[]> NoBets = [];
 
     private ServerLink? link;
     private (string Server, string Place, string Player, bool Watch)? connection;
     private bool upToDate, unsent;
     private double sentAt;
     private long count; // of the newest bets that were sent
-    private readonly List<Dictionary<string, long>> history = []; // my bets after each click, for Undo
-    private Dictionary<string, long> before = NoBets; // in the round before
+    private readonly List<Dictionary<string, int[]>> history = []; // my bets after each click, for Undo
+    private Dictionary<string, int[]> before = NoBets; // in the round before
 
     // Seconds on a fine clock, for the ball
     public static double Now => Stopwatch.GetElapsedTime(0).TotalSeconds;
@@ -65,12 +65,12 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     public bool BetweenRounds => Ready && Game!.Phase == Phase.Open;
 
     public PlayerAtTable? Me => Game?.Players.FirstOrDefault(p => p.Player == Seat?.Player);
-    public IReadOnlyDictionary<string, long> Bets => history.Count > 0 ? history[^1] : NoBets;
-    public long OnTable => Bets.Values.Sum();
+    public IReadOnlyDictionary<string, int[]> Bets => history.Count > 0 ? history[^1] : NoBets;
+    public long OnTable => Pile.Amount(Bets.Values);
     // What can still be bet. While chips are being paid, Chips no longer counts the bets.
     public long Free => Me is not { } me ? 0 : Game!.Gil ? Game.High - OnTable : Game!.Phase == Phase.Paying ? me.Chips : me.Chips - OnTable;
     public bool CanUndo => CanBet && history.Count > 1;
-    public bool CanRepeat => CanBet && before.Count > 0 && before.Values.Sum() <= Free;
+    public bool CanRepeat => CanBet && before.Count > 0 && Pile.Amount(before.Values) <= Free;
 
     public event Action? SeatChanged;
 
@@ -111,7 +111,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     // What the player does
 
     // low and high are only for gil
-    public void Open(Spot spot, bool gil = false, long low = 1, long high = 1, bool visible = true, bool highRoller = false)
+    public void Open(Spot spot, bool gil = false, long low = 1000, long high = RouletteGame.NoLimit, bool visible = true, bool highRoller = false)
     {
         if (!CanOpen)
             return;
@@ -169,11 +169,12 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
         link!.Send(new { type = "spin", table = game!.Id });
     }
 
-    public void Place(string bet, long chips)
+    // chip: its value
+    public void Place(string bet, long chip)
     {
-        if (!CanBet || chips <= 0 || chips < Game!.Low || chips > Free)
+        if (!CanBet || !Pile.Values.Contains(chip) || chip < Game!.Low || chip > Free)
             return;
-        Change(new Dictionary<string, long>(Bets) { [bet] = Bets.GetValueOrDefault(bet) + chips });
+        Change(new Dictionary<string, int[]>(Bets) { [bet] = Pile.Add(Bets.GetValueOrDefault(bet), Pile.Of(chip)) });
     }
 
     public void Undo()
@@ -195,13 +196,13 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     {
         if (!CanRepeat)
             return;
-        var bets = new Dictionary<string, long>(Bets);
+        var bets = new Dictionary<string, int[]>(Bets);
         foreach (var (name, chips) in before)
-            bets[name] = bets.GetValueOrDefault(name) + chips;
+            bets[name] = Pile.Add(bets.GetValueOrDefault(name), chips);
         Change(bets);
     }
 
-    private void Change(Dictionary<string, long> bets)
+    private void Change(Dictionary<string, int[]> bets)
     {
         history.Add(bets);
         unsent = true;
@@ -278,7 +279,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
             // The bank wins what the players lose
             Outcome = shown.Phase switch
             {
-                Phase.Paying when shown.Last.Count > 0 => (shown.Last[0], shown.Players.Sum(p => p.Bets.Values.Sum() - (p.Won?.Back ?? 0))),
+                Phase.Paying when shown.Last.Count > 0 => (shown.Last[0], shown.Players.Sum(p => Pile.Amount(p.Bets.Values) - (p.Won?.Back ?? 0))),
                 Phase.Rolling => null,
                 _ => Outcome,
             };
@@ -290,7 +291,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
         {
             if (me.Bets.Count > 0)
                 before = me.Bets;
-            Outcome = shown.Phase == Phase.Paying && me.Won != null && shown.Last.Count > 0 ? (shown.Last[0], me.Won.Back - me.Bets.Values.Sum()) : null;
+            Outcome = shown.Phase == Phase.Paying && me.Won != null && shown.Last.Count > 0 ? (shown.Last[0], me.Won.Back - Pile.Amount(me.Bets.Values)) : null;
             unsent = false; // too late
         }
         // While newer bets are on their way, those here are right
@@ -300,7 +301,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
 
     private void TakeBets(PlayerAtTable me)
     {
-        if (history.Count > 0 && Bets.Count == me.Bets.Count && me.Bets.All(b => Bets.GetValueOrDefault(b.Key) == b.Value))
+        if (history.Count > 0 && Bets.Count == me.Bets.Count && me.Bets.All(b => Bets.GetValueOrDefault(b.Key) is { } chips && chips.SequenceEqual(b.Value)))
             return;
         history.Clear();
         if (me.Bets.Count > 0)

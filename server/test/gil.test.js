@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { BETS } from "../src/roulette.js";
-import { CHIPS, GIL, SPOT, connect, join, newGilTable, newId, newTable, rest } from "./players.js";
+import { BETS, worth } from "../src/roulette.js";
+import { CHIPS, GIL, SPOT, connect, join, newGilTable, newId, newTable, piles, rest } from "./players.js";
 import { start } from "./start.js";
 
 let server; // 20 seconds pass in 1
@@ -17,7 +17,7 @@ const spin = async (host) => {
 };
 const gain = (bets, number) => Object.entries(bets).reduce((sum, [name, amount]) => sum - amount + (BETS.get(name).includes(number) ? amount * 36 / BETS.get(name).length : 0), 0);
 // Rounds until the player owes or is owed something: always true after one with these bets
-const EDGE = { red: 1000, 17: 100 };
+const EDGE = { red: 10_000, 17: 1000 };
 
 describe("gil", { concurrency: true }, () => {
   test("totals add up over several rounds, and only the two see them", async () => {
@@ -25,7 +25,7 @@ describe("gil", { concurrency: true }, () => {
     const watcher = await connect(server, host.place);
     const expected = { [a.id]: 0, [b.id]: 0 };
     for (let i = 0; i < 4; i++) {
-      const bets = [{ red: 1000, 17: 100 }, { "0-1-2-3": 200, dozen1: 500 }];
+      const bets = [{ red: 10_000, 17: 1000 }, { "0-1-2-3": 2000, dozen1: 5000 }];
       await a.bet(bets[0]);
       await b.bet(bets[1]);
       const { number, open } = await spin(host);
@@ -41,18 +41,17 @@ describe("gil", { concurrency: true }, () => {
       assert.ok(seen.every((m) => m.players.every((who) => (who.chips === undefined) === (who.player !== p.id))));
     }
     const seen = (await rest(watcher)).filter((m) => m.type === "table");
-    assert.ok(seen.some((m) => m.phase === "rolling" && m.players[0].bets.red === 1000));
+    assert.ok(seen.some((m) => m.phase === "rolling" && worth(m.players[0].bets.red) === 10_000));
     assert.ok(seen.every((m) => !m.seated && Object.keys(m.owed).length + Object.keys(m.claims).length + m.asks.length === 0 && m.players.every((who) => who.chips === undefined)));
     assert.ok(![host, a, b].some((p) => JSON.stringify(seen).includes(p.key)));
   });
 
   test("the bank doesn't bet, and limits hold", async () => {
     const [host, a] = await newGilTable(server);
-    await host.no("bet", { table: host.table, count: 1, bets: { red: 100 } }, "seat");
-    await a.no("bet", { table: a.table, count: 1, bets: { red: 99 } }, "limits");
-    await a.no("bet", { table: a.table, count: 1, bets: { red: 10001 } }, "limits");
-    await a.no("bet", { table: a.table, count: 1, bets: { red: 9950, 17: 100 } }, "limits");
-    await a.bet({ red: 9900, 17: 100 });
+    await host.no("bet", { table: host.table, count: 1, bets: piles({ red: 1000 }) }, "seat");
+    await a.no("bet", { table: a.table, count: 1, bets: piles({ red: 101_000 }) }, "limits");
+    await a.no("bet", { table: a.table, count: 1, bets: piles({ red: 100_000, 17: 1000 }) }, "limits");
+    await a.bet({ red: 99_000, 17: 1000 });
     for (const [type, more] of [["spin", {}], ["close", {}], ["move", SPOT], ["remove", { player: a.id }], ["answer", { player: a.id, accept: true }]])
       await a.no(type, { table: a.table, ...more }, "host");
     await host.no("leave", { table: host.table }, "host");
@@ -191,24 +190,24 @@ describe("joining", { concurrency: true }, () => {
   test("play chips: others can join, everyone has their own, and the host plays too", async () => {
     const host = await newTable(server);
     const p = await join(host, await connect(server, host.place));
-    await p.bet({ red: 100 });
-    await host.bet({ black: 300 });
+    await p.bet({ red: 1000 });
+    await host.bet({ black: 3000 });
     const { open } = await spin(host);
     assert.deepEqual(open.owed, {});
-    assert.ok([9700, 10300].includes(open.players.find((w) => w.player === host.id).chips));
-    assert.ok([9900, 10100].includes((await p.until("table", (m) => m.phase === "paying")).players.find((w) => w.player === p.id).chips));
+    assert.ok([99_997_000, 100_003_000].includes(open.players.find((w) => w.player === host.id).chips));
+    assert.ok([99_999_000, 100_001_000].includes((await p.until("table", (m) => m.phase === "paying")).players.find((w) => w.player === p.id).chips));
   });
 });
 
 describe("high rollers", { concurrency: true }, () => {
-  test("more play chips, and no small bets", async () => {
+  test("no small chips, not even many of them", async () => {
     const host = await newTable(server, newId(), { ...CHIPS, style: "highroller" });
-    await host.no("bet", { table: host.table, count: 1, bets: { red: 9999 } }, "limits");
-    await host.bet({ red: 100000 });
+    await host.no("bet", { table: host.table, count: 1, bets: { red: [0, 100, 0, 0, 0, 0] } }, "limits");
+    await host.bet({ red: 1_000_000 });
     const { open } = await spin(host);
-    assert.deepEqual([open.style, open.low], ["highroller", 10000]);
-    assert.ok([900000, 1100000].includes(open.players[0].chips));
-    await newTable(server, newId(), { ...GIL, style: "highroller", low: 10000, high: 1000000 });
+    assert.deepEqual([open.style, open.low], ["highroller", 25_000]);
+    assert.ok([99_000_000, 101_000_000].includes(open.players[0].chips));
+    await newTable(server, newId(), { ...GIL, style: "highroller", low: 25_000, high: 999_999_999 });
   });
 });
 
@@ -217,7 +216,7 @@ describe("spectators", { concurrency: true }, () => {
     const host = await newTable(server, newId(), GIL);
     const [early, blind] = [await connect(server, host.place), await connect(server, host.place, { watch: false })];
     const seen = await early.until("table");
-    assert.deepEqual([seen.id, seen.host, seen.kind, seen.low, seen.high, seen.seated], [host.table, host.id, "gil", 100, 10000, false]);
+    assert.deepEqual([seen.id, seen.host, seen.kind, seen.low, seen.high, seen.seated], [host.table, host.id, "gil", 1000, 100000, false]);
     host.send("close", { table: host.table });
     await early.until("gone", (m) => m.table === host.table);
     assert.deepEqual(await rest(blind), []);

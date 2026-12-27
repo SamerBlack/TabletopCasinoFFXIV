@@ -11,8 +11,8 @@ public sealed record ServerMessage(
     string? Kind = null, long Low = 1, long? High = null, bool Visible = true, bool Seated = false,
     Dictionary<string, long>? Owed = null, Dictionary<string, Claim>? Claims = null, List<string>? Asks = null, string? Style = null);
 
-// Seat is for the color. Chips and Count are only filled in for this player. Chips counts those on the table too, until the round is paid.
-public sealed record PlayerAtTable(string Player, long Chips, Dictionary<string, long> Bets, long Count, Winnings? Won, int Seat = 0);
+// Bets are chips as in Pile. Seat is for the color. Chips and Count are only filled in for this player. Chips counts those on the table too, until the round is paid.
+public sealed record PlayerAtTable(string Player, long Chips, Dictionary<string, int[]> Bets, long Count, Winnings? Won, int Seat = 0);
 
 // One of the two says that this much was paid, and the other hasn't answered yet
 public sealed record Claim(string By, long Amount);
@@ -31,13 +31,14 @@ public sealed record RouletteGame(
     // By player, what the host owes them, or they owe the host when it is less than 0. Only the host gets those of others.
     IReadOnlyDictionary<string, long> Owed, IReadOnlyDictionary<string, Claim> Claims,
     IReadOnlyList<string> Asks, // who wants a seat, only for the host
-    bool HighRoller = false) // the other design, with large bets
+    bool HighRoller = false) // the other design, without the small chips
 {
     public const int Seats = 8;
-    public const int HighRollerLow = 10_000; // the smallest bet there can be
+    public const long StartChips = 100_000_000; // play chips to begin with, only to say it in the window
+    public const long NoLimit = 999_999_999; // for High: as much as a character can carry
 
-    // Play chips to begin with, only to say it in the window
-    public long StartChips => HighRoller ? 1_000_000 : 10_000;
+    // The chips that can be the smallest at a table
+    public static IReadOnlyList<long> Lows(bool highRoller) => highRoller ? Pile.Values[2..] : Pile.Values;
 
     private const double LongAgo = 1000; // the wheel stands still
 
@@ -55,7 +56,7 @@ public sealed record RouletteGame(
             // The ball stays where it is until the next spin
             : m.Last.Count == 0 ? null : before?.Spin is { } landed && landed.Result == m.Last[0] ? landed : (now - LongAgo, m.Last[0]);
         return new RouletteGame(m.Id, m.Host, new Vector3(m.Position), m.Rotation, new Vector4(m.Legs), current, began, spin, m.Last,
-            m.Players.Where(p => p is { Player: not null, Bets: not null, Seat: >= 0 }).ToList(),
+            m.Players.Where(p => p is { Player: not null, Bets: not null, Seat: >= 0 } && p.Bets.Values.All(chips => chips?.Length == Pile.Values.Length)).ToList(),
             m.Kind == "gil", m.Low, m.High ?? long.MaxValue, m.Visible, m.Owed ?? [], m.Claims ?? [], m.Asks ?? [], m.Style == "highroller");
     }
 }

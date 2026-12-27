@@ -83,8 +83,8 @@ public sealed unsafe class RendererTests : IDisposable
     public void High_roller_table_looks_different()
     {
         var plain = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing });
-        ChipStack Stack(string bet, int count, int color) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, count, color);
-        table[0] = table[0] with { HighRoller = true, Chips = [Stack("17", 6, 0), Stack("red", 9, 4), Stack("25-26-28-29", 3, 3)] };
+        ChipStack Stack(string bet, int color, params int[] chips) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, [.. chips, .. new int[6 - chips.Length]], color);
+        table[0] = table[0] with { HighRoller = true, Chips = [Stack("17", 0, 0, 0, 3, 2, 1), Stack("red", 4, 0, 0, 0, 0, 0, 9), Stack("25-26-28-29", 3, 0, 0, 0, 3), Stack("black", 1, 0, 0, 0, 0, 45), Stack("dozen1", 2, 0, 0, 0, 0, 2)] };
         var rich = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing });
         Save(rich, "royal.bmp");
         var cloth = (285 * Width + 400) * 4; // between the wheel and the numbers
@@ -100,7 +100,7 @@ public sealed unsafe class RendererTests : IDisposable
     {
         var from = Look(new Vector3(0, 3.5f, 5.5f), new Vector3(0, 0.3f, -0.5f));
         var input = new SceneInput { Width = Width, Height = Height, ViewProjection = from };
-        var chips = new[] { new ChipStack(RouletteBets.All["red"].X, RouletteBets.All["red"].Z, 8, 3) };
+        var chips = new[] { new ChipStack(RouletteBets.All["red"].X, RouletteBets.All["red"].Z, [8, 0, 0, 0, 0, 0], 3) };
         var (left, right, back) = (table[0] with { Position = new Vector3(-1.8f, 0, 0) }, table[0] with { Position = new Vector3(1.8f, 0, 0), Rotation = 0.6f, Chips = chips }, table[0] with { Position = new Vector3(0, 0, -2.6f), Rotation = 3 });
         byte[] Of(params PlacedTable[] tables)
         {
@@ -129,12 +129,14 @@ public sealed unsafe class RendererTests : IDisposable
     [Fact]
     public void Chips_lie_where_they_were_bet()
     {
-        ChipStack Stack(string bet, int count, int color) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, count, color);
+        ChipStack Stack(string bet, int color, params int[] chips) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, [.. chips, .. new int[6 - chips.Length]], color);
         var from = Look(Spot(0.3f, 1.25f, 0.55f), Spot(0.3f, 0.53f, -0.02f));
         var without = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = from });
-        table[0] = table[0] with { Chips = [Stack("17", 5, 0), Stack("17", 4, 1) with { Below = 5 }, Stack("17", 3, 4) with { Below = 9 }, Stack("17-20", 1, 0), Stack("25-26-28-29", 3, 1), Stack("0-1-2", 2, 2), Stack("red", 12, 0), Stack("dozen1", 4, 3), Stack("7-8-9-10-11-12", 2, 4), Stack("column1", 1, 5)] };
+        table[0] = table[0] with { Chips = [Stack("17", 0, 0, 5), Stack("17", 1, 0, 0, 4) with { Below = 5, Nth = 1 }, Stack("17", 4, 3) with { Below = 9, Nth = 2 }, Stack("17-20", 0, 1), Stack("25-26-28-29", 1, 0, 0, 0, 0, 3), Stack("0-1-2", 2, 0, 0, 0, 2), Stack("red", 0, 34), Stack("dozen1", 3, 0, 0, 0, 0, 0, 4), Stack("7-8-9-10-11-12", 4, 0, 0, 2), Stack("column1", 5, 0, 1)] };
         var with = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = from });
         Save(with, "chips.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.3f, 0.95f, 0.35f), Spot(0.3f, 0.53f, 0.02f)) }), "values.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.5f, 0.85f, -0.2f), Spot(0.5f, 0.53f, -0.4f)) }), "bank.bmp");
         int Changed(string bet)
         {
             var p = Vector4.Transform(new Vector4(Spot(RouletteBets.All[bet].X, RouletteLayout.TopY + 0.008f, RouletteBets.All[bet].Z), 1), from);

@@ -8,15 +8,15 @@ Changing anything here breaks people on older versions. Raise `VERSION` in `src/
 
 | Message | Meaning |
 |---|---|
-| `{type:"hello", version:3, player, watch}` | Must come first. `watch`: wants other people's tables. To change it, reconnect |
-| `{type:"open", kind, style, low, high, visible, position:[x,y,z], rotation, legs:[4 numbers]}` | Open a roulette table. `kind`: `gil`, where the host is the bank, or `chips` for practice, where the host plays too. `style`: `classic`, or `highroller`, which looks different, takes no bet under 10,000 and starts everyone with 1,000,000 play chips instead of 10,000. `low`: the lowest bet, and `high`: the most one player may bet per round; left out for chips. `visible`: people who don't sit there can watch. `rotation` points to the players' side. `legs`: how much further down than usual each leg reaches, 0 to 1 |
+| `{type:"hello", version:4, player, watch}` | Must come first. `watch`: wants other people's tables. To change it, reconnect |
+| `{type:"open", kind, style, low, high, visible, position:[x,y,z], rotation, legs:[4 numbers]}` | Open a roulette table. `kind`: `gil`, where the host is the bank, or `chips` for practice, where the host plays too. `style`: `classic`, or `highroller`, which looks different, takes no chips under 25,000. `low`: the smallest chip that is taken, one of the values below, and `high`: the most one player may bet per round, 999,999,999 for no limit; both left out for play chips. `visible`: people who don't sit there can watch. `rotation` points to the players' side. `legs`: how much further down than usual each leg reaches, 0 to 1 |
 | `{type:"sit", table, key}` | Take your seat again after reconnecting |
 | `{type:"join", table}` | Ask the host for a seat |
 | `{type:"answer", table, player, accept}` | Host only: answer such a request |
 | `{type:"leave", table}` | Give up your seat. Not the host |
 | `{type:"remove", table, player}` | Host only: take away someone's seat |
 | `{type:"move", table, position, rotation, legs}` | Host only |
-| `{type:"bet", table, count, bets:{name:amount}}` | All your bets for this round, instead of the ones before. `count` is any whole number and comes back in the table, so you know which bets it has |
+| `{type:"bet", table, count, bets:{name:[6 counts]}}` | All your bets for this round, instead of the ones before. `count` is any whole number and comes back in the table, so you know which bets it has |
 | `{type:"spin", table}` | Host only |
 | `{type:"paid", table, player, amount}` | This much of the total between the host and `player` was paid. Sent by either of the two; `player` is never the host |
 | `{type:"confirm", table, player, amount, yes}` | Answer the other one's `paid`, or take back your own with `yes:false`. `amount` must be the same |
@@ -25,6 +25,8 @@ Changing anything here breaks people on older versions. Raise `VERSION` in `src/
 `leave`, `remove`, `move`, `spin` and `close` only work while the phase is `open`.
 
 The text `ping` is answered with `pong`.
+
+Chips are worth 1,000, 5,000, 25,000, 50,000, 100,000 and 1,000,000. A bet is how many of each, in that order: `[2,0,0,0,1,0]` is 102,000. So everyone sees the chips as they were laid down.
 
 Names of bets: one to six numbers from low to high with `-` between them (`17`, `17-20`, `0-1-2-3`), or `low`, `high`, `even`, `odd`, `red`, `black`, `dozen1` to `dozen3`, `column1` to `column3` (`column1` has the 1).
 
@@ -56,7 +58,7 @@ Names of bets: one to six numbers from low to high with `-` between them (`17`, 
 | `paying` | 4 seconds | The number is in `last`, and the round has been paid |
 
 - `last`: up to 10 numbers, newest first.
-- `players`: `{player, seat, bets, won, chips, count}`. `seat`: 0 to 7, for the color. `won` is null except while paying: `{back, bets:[names]}`, what came back including the winning bets themselves, and which bets won. `chips` and `count` are only filled in for yourself. `chips` counts those on the table too, until the round is paid.
+- `players`: `{player, seat, bets, won, chips, count}`. `seat`: 0 to 7, for the color. `won` is null except while paying: `{back, bets:[names]}`, what came back including the winning bets themselves, and which bets won. `chips` and `count` are only filled in for yourself. Everyone starts with 100,000,000 play chips. `chips` is that amount, and counts those on the table too, until the round is paid.
 - `owed`: by player, what the host owes them. Less than 0: they owe the host. The host gets all of them, a player only their own, and others none.
 - `claims`: by player, a `paid` that waits for an answer: `{by, amount}`. To the same people.
 - `asks`: players who want a seat. Only to the host.

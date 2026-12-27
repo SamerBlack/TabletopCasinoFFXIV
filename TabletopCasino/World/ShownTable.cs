@@ -19,7 +19,7 @@ public sealed class ShownTable
     public PlacedTable? Now { get; private set; }
 
     // table: the one to show, or null. me and bets: see ChipStack.Of
-    public void Update(RouletteGame? table, string me, IReadOnlyDictionary<string, long> bets)
+    public void Update(RouletteGame? table, string me, IReadOnlyDictionary<string, int[]> bets)
     {
         var now = RouletteTable.Now;
         if (table != null)

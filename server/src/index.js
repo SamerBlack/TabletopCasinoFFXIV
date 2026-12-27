@@ -1,18 +1,18 @@
 // Tabletop Casino server: runs the tables of the players in one place, and is the only referee.
 // Players and places arrive scrambled, so it never holds a character's name. The messages are in PROTOCOL.md.
 import { DurableObject } from "cloudflare:workers";
-import { BETS, draw, settle } from "./roulette.js";
+import { BETS, VALUES, draw, settle, worth } from "./roulette.js";
 
-const VERSION = 3;
-const MAX_MESSAGE = 8192;
+const VERSION = 4;
+const MAX_MESSAGE = 16384;
 const MAX_PER_SECOND = 10;
 const MAX_CONNECTED = 500;
 const MAX_TABLES = 50;
 const SEATS = 8;
 const MAX_ASKS_PER_MINUTE = 5;
-const MAX_BET = 999_999_999;
-const START_CHIPS = { classic: 10_000, highroller: 1_000_000 };
-const LOWEST = { classic: 1, highroller: 10_000 }; // bets
+const MAX_BET = 999_999_999; // as much gil as a character can carry
+const START_CHIPS = 100_000_000; // to practice with, so nobody runs out soon
+const LOWEST = { classic: 1000, highroller: 25_000 }; // chips
 const REMEMBERED = 10;
 
 const MINUTE = 60_000;
@@ -32,9 +32,12 @@ const isNumber = (value) => Number.isFinite(value) && Math.abs(value) <= 100_000
 const isBool = (value) => typeof value === "boolean";
 const isSpot = (m) => Array.isArray(m.position) && m.position.length === 3 && m.position.every(isNumber) && isNumber(m.rotation)
   && Array.isArray(m.legs) && m.legs.length === 4 && m.legs.every((l) => isNumber(l) && l >= 0 && l <= 1);
+const isPile = (chips) => Array.isArray(chips) && chips.length === VALUES.length && chips.every((count) => isWhole(count, 0, MAX_BET))
+  && worth(chips) > 0 && worth(chips) <= MAX_BET;
 const isBets = (bets) => bets !== null && typeof bets === "object" && !Array.isArray(bets)
-  && Object.entries(bets).every(([name, amount]) => BETS.has(name) && isWhole(amount, 1, MAX_BET));
-const total = (bets) => Object.values(bets).reduce((sum, amount) => sum + amount, 0);
+  && Object.entries(bets).every(([name, chips]) => BETS.has(name) && isPile(chips));
+const amounts = (bets) => Object.fromEntries(Object.entries(bets).map(([name, chips]) => [name, worth(chips)]));
+const total = (bets) => Object.values(bets).reduce((sum, chips) => sum + worth(chips), 0);
 
 // The reason goes back to the add-on in a "no" message
 class Refused extends Error {}
@@ -59,7 +62,7 @@ export class Place extends DurableObject {
     this.speedup = Number(env.SPEEDUP) || 1; // only the tests set this
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
-      for (const [key, value] of await ctx.storage.list({ prefix: "table3:" })) this.tables.set(key.slice(7), value);
+      for (const [key, value] of await ctx.storage.list({ prefix: "table4:" })) this.tables.set(key.slice(7), value);
     });
   }
 
@@ -121,7 +124,7 @@ export class Place extends DurableObject {
 
   save(id, table) {
     this.tables.set(id, table);
-    this.ctx.storage.put(`table3:${id}`, table);
+    this.ctx.storage.put(`table4:${id}`, table);
   }
 
   // Saves a table and shows it to everyone who may see it. listed: something changed that people who can't watch see too
@@ -163,7 +166,7 @@ export class Place extends DurableObject {
   remove(id) {
     const table = this.tables.get(id);
     this.tables.delete(id);
-    this.ctx.storage.delete(`table3:${id}`);
+    this.ctx.storage.delete(`table4:${id}`);
     for (const player of Object.keys(table.asks)) this.unanswered(id, player);
     for (const [socket, me] of this.people()) {
       if (me.table === id) socket.serializeAttachment({ ...me, table: null });
@@ -175,7 +178,7 @@ export class Place extends DurableObject {
   // Gives a player a seat. The total from an earlier visit is still there.
   seat(id, table, player, key, sockets) {
     const taken = Object.values(table.players).map((p) => p.seat);
-    table.players[player] = { key, seat: [...Array(SEATS).keys()].find((n) => !taken.includes(n)), chips: START_CHIPS[table.style], bets: {}, count: 0, won: null, away: null };
+    table.players[player] = { key, seat: [...Array(SEATS).keys()].find((n) => !taken.includes(n)), chips: START_CHIPS, bets: {}, count: 0, won: null, away: null };
     this.sitDown(id, key, sockets);
   }
 
@@ -263,7 +266,7 @@ export class Place extends DurableObject {
     } else if (table.phase === "rolling") {
       table.phase = "paying";
       for (const [player, p] of players) {
-        p.won = settle(p.bets, table.result);
+        p.won = settle(amounts(p.bets), table.result);
         const gain = p.won.back - total(p.bets);
         if (table.kind === "chips") p.chips += gain;
         else if (gain !== 0) table.owed[player] = (table.owed[player] ?? 0) + gain;
@@ -333,7 +336,7 @@ const actions = {
   open(socket, m, me) {
     const gil = m.kind === "gil";
     need(isSpot(m) && isBool(m.visible) && (gil || m.kind === "chips") && Object.hasOwn(LOWEST, m.style), "message");
-    need(!gil || (isWhole(m.low, LOWEST[m.style], MAX_BET) && isWhole(m.high, m.low, MAX_BET)), "message");
+    need(!gil || (VALUES.includes(m.low) && m.low >= LOWEST[m.style] && isWhole(m.high, m.low, MAX_BET)), "message");
     need(!this.hasSeat(me.player), "playing");
     need(this.tables.size < MAX_TABLES, "full");
     const [id, key] = [newId(), newId()];
@@ -429,7 +432,7 @@ const actions = {
     const player = table.players[me.player];
     need(isBets(m.bets) && Number.isSafeInteger(m.count), "message");
     need(table.phase === "open" || table.phase === "closing", "closed");
-    need(Object.values(m.bets).every((amount) => amount >= table.low), "limits");
+    need(Object.values(m.bets).every((chips) => chips.every((count, i) => count === 0 || VALUES[i] >= table.low)), "limits");
     if (table.kind === "gil") need(total(m.bets) <= table.high, "limits");
     else need(total(m.bets) <= player.chips, "chips");
     [player.bets, player.count] = [m.bets, m.count];

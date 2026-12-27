@@ -7,7 +7,7 @@ Design and order of work: `docs/superpowers/specs/2026-12-26-tabletop-casino-des
 Open work and the in-game test list: `TODO.md`. For how add-ons are built, tested and released, use the skill `making-ffxiv-addons`.
 
 ## Where things are
-- `TabletopCasino/Core/`: no game code, compiled into the tests too. Keep it that way. `RouletteLayout.cs` (sizes, fields on the cloth), `WheelSpin.cs` (wheel and ball from time and result), `TableShapes.cs` (models), `Mesh.cs`, `PrintPlan.cs` (where things are in the printed picture), `Placement.cs` (where the table goes), `RouletteBets.cs` (every bet, and which one a click means), `RouletteTable.cs` (my seat, table and bets, requests, payments and other people's tables, as told by the server), `UnpaidList.cs` (what isn't settled, saved on this PC), `PracticeGuest.cs` (pretend people to try tables alone), `SoundMaker.cs` (every sound, made from numbers), `TableSounds.cs` (which sound when), `SoundFiles.cs` (recordings from `TabletopCasino/Sounds/`, which replace the made sounds), `Mixer.cs` and `Speakers.cs` (several sounds at once), `ServerLink.cs` (connection), `Messages.cs`, `ChipStack.cs` (chips on the cloth), `Scramble.cs` (ids).
+- `TabletopCasino/Core/`: no game code, compiled into the tests too. Keep it that way. `RouletteLayout.cs` (sizes, fields on the cloth), `WheelSpin.cs` (wheel and ball from time and result), `TableShapes.cs` (models), `Mesh.cs`, `PrintPlan.cs` (where things are in the printed picture), `Placement.cs` (where the table goes), `RouletteBets.cs` (every bet, and which one a click means), `RouletteTable.cs` (my seat, table and bets, requests, payments and other people's tables, as told by the server), `UnpaidList.cs` (what isn't settled, saved on this PC), `PracticeGuest.cs` (pretend people to try tables alone), `SoundMaker.cs` (every sound, made from numbers), `TableSounds.cs` (which sound when), `SoundFiles.cs` (recordings from `TabletopCasino/Sounds/`, which replace the made sounds), `Mixer.cs` and `Speakers.cs` (several sounds at once), `ServerLink.cs` (connection), `Messages.cs`, `Pile.cs` (the six chips there are, and counting them), `ChipStack.cs` (chips on the cloth), `Scramble.cs` (ids).
 - `TabletopCasino/World/`: `TableRenderer.cs` (Direct3D) and `TablePicture.cs` (numbers and lines on cloth and wheel) have no game code and are tested off-screen. `GameScene.cs` (camera, depth and menus from the game), `ShownTable.cs` (fading, wheel and chips at this moment), `WorldTables.cs` (when tables show), `WorldSounds.cs` (where sounds come from, and the game's volume), `Surroundings.cs` (who and where the player is, room for a table).
 - `TabletopCasino/Plugin.cs`: entry, command, services. `TabletopCasino/Windows/`: `MainWindow.cs`, `RouletteField.cs` (the flat field to bet on), `TableSigns.cs` (signs above tables).
 - `server/`: Cloudflare Worker with one Durable Object per place. `src/index.js` (tables, joining, rounds, totals), `src/roulette.js` (bets, chance, payouts), `PROTOCOL.md` (every message). It only runs on this PC so far: `Practice server.cmd`. `npm run deploy` would put it online, so only when the user says so.
@@ -24,7 +24,7 @@ The last two can run at the same time. The server, after `npm install` in `serve
 npm test
 npm run test:plugin   # the add-on against a real server, after dotnet build tests
 ```
- The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `tables.bmp`, `royal*.bmp` (the high roller table), `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
+ The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `values.bmp` and `bank.bmp` (values on the chips), `tables.bmp`, `royal*.bmp` (the high roller table), `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
 
 Windows and anything that reads the game can only be tested in game, by the user.
 
@@ -44,8 +44,11 @@ Windows and anything that reads the game can only be tested in game, by the user
 - Closing, leaving and removing only work between rounds, so nobody can see the number and get away.
 - `owed` is seen from the host: more than 0 means the host owes the player. `Unpaid.Amount` is seen from this player.
 - Ids can be made up by anyone, so requests from characters who aren't in sight are never shown.
+- A bet is how many chips of each value, not an amount, so everyone sees the chips as they were laid down. `Pile.Values`, `VALUES` in `server/src/roulette.js` and `TableShapes.ChipColors` must have the same order.
+- A chip's color is its value. Whose it is, the disc under it says.
+- Bets have no limit, but `ChipStack.Highest` and `MostOnTable` limit what is drawn, so nobody can freeze other people's games.
 - Practice guests only work with the server on this PC (`ServerAddress.IsThisPc`).
-- The two designs are `TableLook.Classic` and `TableLook.HighRoller` in `TableShapes.cs`. On the server the second is `style: "highroller"`, with its own lowest bet and play chips.
+- The two designs are `TableLook.Classic` and `TableLook.HighRoller` in `TableShapes.cs`. On the server the second is `style: "highroller"`, which takes no chips under 25,000.
 - Sounds are made in code, unless `TabletopCasino/Sounds/` has a file for them. `art/sounds.md` lists the names and what to ask ChatGPT for. The spin is put together from short recordings, so that it stays in time with the ball. `WheelSpin.Land` must be as long as `rolling` on the server. `SoundMaker.Spin` follows `WheelSpin`, so a change to the ball's path changes the sound too. The sound tests save `*.wav` next to the pictures. Claude can't hear them: only the user can judge them.
 - The saved seat holds a secret key. Never show or log it, nor names or ids.
 - My own newest bets come from `RouletteTable.Bets`, because the server may not have them yet. `count` says which ones it has.

@@ -53,7 +53,7 @@ public sealed class PracticeGuest(string name, TimeSpan? firstRetry = null) : ID
         if (table.Seat == null)
         {
             if (Opens is { } spot && !hadSeat)
-                table.Open(spot, true, HighRoller ? RouletteGame.HighRollerLow : 1000, HighRoller ? 1_000_000 : 100_000, highRoller: HighRoller);
+                table.Open(spot, true, RouletteGame.Lows(HighRoller)[0], highRoller: HighRoller);
             else if (Wants != null && !hadSeat)
             {
                 table.Join(Wants);

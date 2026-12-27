@@ -2,10 +2,15 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
+import { VALUES } from "../src/roulette.js";
+
+// An amount as chips, in as few as possible
+export const pile = (amount) => VALUES.map((_, i) => i).reverse().reduce((chips, i) => { chips[i] = Math.floor(amount / VALUES[i]); amount %= VALUES[i]; return chips; }, [0, 0, 0, 0, 0, 0]);
+export const piles = (bets) => Object.fromEntries(Object.entries(bets).map(([name, amount]) => [name, pile(amount)]));
 
 export const newId = () => randomBytes(16).toString("base64url");
 export const CHIPS = { kind: "chips", style: "classic", visible: true };
-export const GIL = { kind: "gil", style: "classic", low: 100, high: 10000, visible: true };
+export const GIL = { kind: "gil", style: "classic", low: 1000, high: 100000, visible: true };
 export const SPOT = { position: [1.5, 0, -20.25], rotation: 0.5, legs: [0, 0.1, 0, 0.2] };
 
 // A connected add-on. until() gives the next message that fits and drops the ones before it.
@@ -47,7 +52,7 @@ export async function connect(server, place, options = {}) {
     close: () => { socket.close(); return closed; },
   };
   if (options.hello !== false) {
-    me.send("hello", { version: 3, player: me.id, watch: options.watch ?? true });
+    me.send("hello", { version: 4, player: me.id, watch: options.watch ?? true });
     await me.until("welcome");
   }
   return me;
@@ -78,7 +83,7 @@ export const bet = (p, table) => {
   let count = 0;
   return async (bets) => {
     await p.pace();
-    p.send("bet", { table, count: ++count, bets });
+    p.send("bet", { table, count: ++count, bets: piles(bets) });
     return p.until("table", (m) => m.players.find((who) => who.player === p.id)?.count === count);
   };
 };

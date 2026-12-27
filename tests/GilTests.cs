@@ -8,33 +8,33 @@ using TabletopCasino.Core;
 
 public class ChipsAndTotalsTests
 {
-    private static RouletteGame Game(bool gil = true, long low = 100, long high = 50_000, Dictionary<string, long>? owed = null, params PlayerAtTable[] players) =>
+    private static RouletteGame Game(bool gil = true, long low = 1000, long high = RouletteGame.NoLimit, Dictionary<string, long>? owed = null, params PlayerAtTable[] players) =>
         new("table", "host", default, 0, default, Phase.Open, 0, null, [], players, gil, low, high, true, owed ?? [], new Dictionary<string, Claim>(), []);
 
-    private static PlayerAtTable Player(string id, int seat, params (string Bet, long Amount)[] bets) => new(id, 0, bets.ToDictionary(b => b.Bet, b => b.Amount), 0, null, seat);
+    private static PlayerAtTable Player(string id, int seat, params (string Bet, int[] Chips)[] bets) => new(id, 0, bets.ToDictionary(b => b.Bet, b => b.Chips), 0, null, seat);
 
     [Fact]
     public void Chips_of_several_players_stand_on_each_other()
     {
-        var game = Game(players: [Player("a", 3, ("17", 300), ("red", 100)), Player("b", 1, ("17", 999)), Player("me", 0, ("17", 100))]);
-        var stacks = ChipStack.Of(game, "me", new Dictionary<string, long> { ["17"] = 200 });
-        Assert.Equal([(3, 3, 0, 0), (1, 4, 3, 1), (0, 2, 7, 2)], stacks.Where(s => s.X == RouletteBets.All["17"].X).Select(s => (s.Color, s.Count, s.Below, s.Nth)));
-        Assert.Equal(200, stacks.Single(s => s.Color == 0).Amount); // the newest bets, not the server's
+        var game = Game(players: [Player("a", 3, ("17", [300, 0, 0, 0, 0, 0]), ("red", Pile.Of(1000))), Player("b", 1, ("17", [0, 0, 2, 0, 0, 1])), Player("me", 0, ("17", Pile.Of(1000)))]);
+        var stacks = ChipStack.Of(game, "me", new Dictionary<string, int[]> { ["17"] = [0, 7, 0, 0, 0, 0] });
+        Assert.Equal([(3, 300, 0, 0), (1, 3, 300, 1), (0, 7, 303, 2)], stacks.Where(s => s.X == RouletteBets.All["17"].X).Select(s => (s.Color, s.Count, s.Below, s.Nth)));
+        Assert.Equal(35_000, stacks.Single(s => s.Color == 0).Amount); // the newest bets, not the server's
         Assert.Equal((3, 0), stacks.Where(s => s.X == RouletteBets.All["red"].X).Select(s => (s.Color, s.Below)).Single());
-        var crowded = Game(players: Enumerable.Range(0, 8).Select(i => Player($"{i}", i, ("17", 999_999_999))).ToArray());
-        Assert.InRange(ChipStack.Of(crowded, "", new Dictionary<string, long>()).Sum(s => s.Count), 8, 12);
+        var crowded = Game(players: Enumerable.Range(0, 8).Select(i => Player($"{i}", i, ("17", [900_000, 0, 0, 0, 0, 90]))).ToArray());
+        var drawn = ChipStack.Of(crowded, "", new Dictionary<string, int[]>());
+        Assert.Equal((ChipStack.Highest, 90, 990_000_000L), (drawn.Sum(s => s.Count), drawn[7].Chips[5], drawn[7].Amount));
+        var everywhere = Game(players: [new("a", 0, RouletteBets.All.Keys.ToDictionary(b => b, _ => new[] { 5000, 0, 0, 0, 0, 0 }), 0, null)]);
+        Assert.InRange(ChipStack.Of(everywhere, "", new Dictionary<string, int[]>()).Sum(s => s.Count), 157, ChipStack.MostOnTable);
     }
 
     [Fact]
     public void Chips_to_choose_from_fit_the_limits()
     {
-        Assert.Equal([100, 500, 1000, 5000, 10_000, 50_000], ChipStack.Values(Game()));
-        Assert.Equal([1000, 5000, 10_000, 25_000, 50_000, 100_000], ChipStack.Values(Game(low: 1000, high: 100_000)));
-        Assert.Equal([250, 500, 1000, 5000], ChipStack.Values(Game(low: 250, high: 9999)));
-        Assert.Equal([5], ChipStack.Values(Game(low: 5, high: 5)));
-        Assert.Equal((1, 100_000_000, 6), (ChipStack.Values(Game(low: 1, high: 999_999_999))[0], ChipStack.Values(Game(low: 1, high: 999_999_999))[^1], ChipStack.Values(Game(low: 1, high: 999_999_999)).Count));
-        Assert.Equal(ChipStack.PracticeHigh, ChipStack.Values(Game(gil: false, low: 10_000) with { HighRoller = true }));
-        Assert.Equal(ChipStack.Practice, ChipStack.Values(Game(gil: false, low: 1)));
+        Assert.Equal([1000, 5000, 25_000, 50_000, 100_000, 1_000_000], ChipStack.Values(Game()));
+        Assert.Equal([5000, 25_000, 50_000], ChipStack.Values(Game(low: 5000, high: 50_000)));
+        Assert.Equal([25_000, 50_000, 100_000, 1_000_000], RouletteGame.Lows(true));
+        Assert.Equal(RouletteGame.Lows(false), ChipStack.Values(Game()));
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class GilTableTests : IDisposable
         player.Connect(Server, place, bob);
         watcher.Connect(Server, place, Scramble.Player("Carol White", "Odin"));
         await Until(() => host.CanOpen && player.CanOpen && watcher.CanOpen, "online");
-        host.Open(Here, true, 100, 10_000, visible);
+        host.Open(Here, true, 5000, 100_000, visible);
         await Until(() => host.Ready && player.Others.Count == 1, "table opens");
     }
 
@@ -111,8 +111,8 @@ public sealed class GilTableTests : IDisposable
     // One round. These bets never come out even.
     private async Task Play()
     {
-        player.Place("red", 1000);
-        player.Place("17", 100);
+        player.Place("red", 50_000);
+        player.Place("17", 5000);
         await Until(() => host.Game!.Players[0].Bets.Count == 2, "bets arrive");
         host.Spin();
         await Until(() => host.Game!.Phase == Phase.Paying && player.Game!.Phase == Phase.Paying, "paid");
@@ -123,15 +123,16 @@ public sealed class GilTableTests : IDisposable
     {
         await Open();
         var seen = player.Others.Values.Single();
-        Assert.Equal((true, 100, 10_000, true, alice), (seen.Gil, seen.Low, seen.High, seen.Visible, seen.Host));
+        Assert.Equal((true, 5000, 100_000, true, alice), (seen.Gil, seen.Low, seen.High, seen.Visible, seen.Host));
         await Join();
         Assert.Empty(player.Others);
         Assert.Equal((true, false, false, true), (host.IsHost, host.Betting, player.IsHost, player.Betting));
-        player.Place("red", 99);
-        player.Place("red", 10_001);
+        player.Place("red", 1000);
+        player.Place("red", 10_000);
+        player.Place("red", 1_000_000);
         player.Spin();
         player.Close();
-        Assert.Equal((0, 10_000), (player.OnTable, player.Free));
+        Assert.Equal((0, 100_000), (player.OnTable, player.Free));
 
         await Play();
         var net = player.Outcome!.Value.Net;

@@ -76,11 +76,12 @@ public class RouletteBetsTests
     [InlineData("red", 1)]
     public void Shows_the_right_odds(string name, int pays) => Assert.Equal(pays, RouletteBets.All[name].Pays);
 
-    [Theory]
-    [InlineData(10, 1)]
-    [InlineData(60, 2)]
-    [InlineData(1660, 5)]
-    [InlineData(5, 1)]
-    [InlineData(999_999_999, 12)]
-    public void Stacks_stay_low(long amount, int chips) => Assert.Equal(chips, ChipStack.CountOf(amount));
+    [Fact]
+    public void Chips_add_up()
+    {
+        Assert.Equal([2, 0, 0, 0, 1, 3], Pile.Of(3_102_000));
+        Assert.Equal(3_102_000, Pile.Amount(Pile.Of(3_102_000)));
+        Assert.Equal([1, 1, 0, 0, 0, 0], Pile.Add(Pile.Of(5000), Pile.Of(1000)));
+        Assert.Equal(["1K", "5K", "25K", "50K", "100K", "1M", "1.5M", "126K"], Pile.Values.Append(1_500_000).Append(126_900).Select(Pile.Short));
+    }
 }

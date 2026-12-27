@@ -13,8 +13,8 @@ public static class RouletteField
     private static readonly uint Felt = ImGui.ColorConvertFloat4ToU32(TableLook.Classic.Cloth), Velvet = ImGui.ColorConvertFloat4ToU32(TableLook.HighRoller.Cloth), Line = Color(0xe8c478), Ivory = Color(0xf6f0de), Red = Color(0xaa121a), Black = Color(0x101013),
         Hover = ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.28f)), Winner = Color(0xffd95e);
 
-    // Returns the bet that was clicked, or null. stacks: everyone's chips. bets: mine. seat: for my color. winner: the number to light up.
-    public static Bet? Draw(float width, IReadOnlyList<ChipStack> stacks, IReadOnlyDictionary<string, long> bets, bool open, long chip, int seat, int? winner, bool highRoller)
+    // Returns the bet that was clicked, or null. stacks: everyone's chips. bets: mine. chip: the value to lay down. seat: for the ring in my color. winner: the number to light up.
+    public static Bet? Draw(float width, IReadOnlyList<ChipStack> stacks, IReadOnlyDictionary<string, int[]> bets, bool open, long chip, int seat, int? winner, bool highRoller)
     {
         var cloth = RouletteLayout.Printed;
         var scale = width / (cloth.Right - cloth.Left);
@@ -56,36 +56,56 @@ public static class RouletteField
         }
 
         var radius = scale * 0.023f;
-        void Stack(float x, float z, int nth, string text, Vector4 paint)
+        // The color of the chip on top, the amount of them all, and a ring in the player's color
+        void Stack(float x, float z, int nth, long amount, int value, int owner, float opacity = 1)
         {
-            var color = ImGui.ColorConvertFloat4ToU32(paint);
             // Several players on one spot: next to each other, a little overlapping
             var middle = At(x, z) + new Vector2(nth, -nth) * radius * 0.5f;
-            list.AddCircleFilled(middle, radius, color, 24);
-            list.AddCircle(middle, radius, Ivory, 24, thick);
-            Text(list, middle, radius * (text.Length > 3 ? 0.85f : 1.05f), Ivory, text);
+            list.AddCircleFilled(middle, radius * 1.22f, ImGui.ColorConvertFloat4ToU32(Paint(owner) with { W = opacity }), 24);
+            list.AddCircle(middle, radius * 1.22f, Ivory, 24, thick);
+            Chip(list, middle, radius, value, Pile.Short(amount), opacity);
         }
         foreach (var stack in stacks)
-            Stack(stack.X, stack.Z, stack.Nth, Short(stack.Amount), Paint(stack.Color));
+            Stack(stack.X, stack.Z, stack.Nth, stack.Amount, stack.Top, stack.Color);
         if (aimed == null)
             return null;
         if (!bets.ContainsKey(aimed.Name))
-            Stack(aimed.X, aimed.Z, 0, Short(chip), Paint(seat) with { W = 0.55f });
-        ImGui.SetTooltip($"{aimed.Label}\nPays {aimed.Pays} to 1{(bets.TryGetValue(aimed.Name, out var mine) ? $"\nYour bet: {MainWindow.Money(mine)}" : "")}");
+            Stack(aimed.X, aimed.Z, 0, chip, Array.IndexOf(Pile.Values, chip), seat, 0.55f);
+        ImGui.SetTooltip($"{aimed.Label}\nPays {aimed.Pays} to 1{(bets.TryGetValue(aimed.Name, out var mine) ? $"\nYour bet: {MainWindow.Money(Pile.Amount(mine))}" : "")}");
         return clicked ? aimed : null;
     }
 
     public static Vector4 Paint(int seat) => TableShapes.PlayerColors[seat % TableShapes.PlayerColors.Length];
 
-    private static string Short(long amount) => amount switch
+    // One chip as seen from above. value: which of Pile.Values
+    private static void Chip(ImDrawListPtr list, Vector2 middle, float radius, int value, string text, float opacity)
     {
-        >= 1_000_000 => Rounded(amount / 1_000_000m) + "m",
-        >= 1000 => Rounded(amount / 1000m) + "k",
-        _ => $"{amount}",
-    };
+        uint Faded(Vector4 color) => ImGui.ColorConvertFloat4ToU32(color with { W = opacity });
+        var gold = value == TableShapes.GoldChip;
+        var (color, marks) = (Faded(TableShapes.ChipColors[value]), Faded(TableShapes.Rgb(0xf6f0de)));
+        list.AddCircleFilled(middle, radius, color, 32);
+        for (var i = 0; i < 6; i++)
+        {
+            list.PathArcTo(middle, radius * 0.89f, MathF.Tau * (i - 0.22f) / 6, MathF.Tau * (i + 0.22f) / 6, 6);
+            list.PathStroke(marks, ImDrawFlags.None, radius * 0.2f);
+        }
+        Text(list, middle, radius * (text.Length switch { <= 2 => 1.05f, 3 => 0.9f, 4 => 0.72f, _ => 0.6f }), gold ? Faded(TableShapes.Rgb(0x1a1206)) : marks, text);
+    }
 
-    // Never more than there is
-    private static string Rounded(decimal amount) => FormattableString.Invariant($"{(amount >= 100 ? decimal.Floor(amount) : decimal.Floor(amount * 10) / 10):0.#}");
+    // A chip to choose. True when it is clicked.
+    public static bool ChipButton(float size, long value, bool chosen, bool enough)
+    {
+        var from = ImGui.GetCursorScreenPos();
+        var clicked = ImGui.InvisibleButton($"chip{value}", new Vector2(size));
+        var (list, middle) = (ImGui.GetWindowDrawList(), from + new Vector2(size / 2));
+        var hovered = ImGui.IsItemHovered();
+        if (chosen || hovered)
+            list.AddCircle(middle, size * 0.47f, chosen ? Winner : Hover, 32, size * 0.05f);
+        Chip(list, middle, size * 0.42f, Array.IndexOf(Pile.Values, value), Pile.Short(value), enough ? 1 : 0.35f);
+        if (hovered)
+            ImGui.SetTooltip(MainWindow.Money(value));
+        return clicked;
+    }
 
     private static void Text(ImDrawListPtr list, Vector2 middle, float height, uint color, string text)
     {

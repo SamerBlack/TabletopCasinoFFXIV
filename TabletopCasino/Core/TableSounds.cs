@@ -26,7 +26,7 @@ public static class TableSounds
                 cues.Add(new Cue(CasinoSound.Sweep, middle, 0, 0.3));
             if (chips.Count > 0)
                 cues.Add(new Cue(CasinoSound.Payout, chips[0].X, chips[0].Z, 1.3));
-            if (now.Players.FirstOrDefault(p => p.Player == me) is { Won: { } won } player && won.Back > player.Bets.Values.Sum())
+            if (now.Players.FirstOrDefault(p => p.Player == me) is { Won: { } won } player && won.Back > Pile.Amount(player.Bets.Values))
                 cues.Add(new Cue(CasinoSound.Win, middle, 0, 1.5));
             return cues;
         }

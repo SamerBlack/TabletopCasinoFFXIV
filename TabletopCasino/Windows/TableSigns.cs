@@ -56,5 +56,5 @@ public static class TableSigns
         }
     }
 
-    private static string Limits(RouletteGame game) => game.Gil ? $"Gil: {MainWindow.Money(game.Low)} to {MainWindow.Money(game.High)}" : "Play chips";
+    private static string Limits(RouletteGame game) => game.Gil ? $"Gil: {MainWindow.Limits(game.Low, game.High)}" : "Play chips";
 }

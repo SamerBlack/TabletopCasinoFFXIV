@@ -132,9 +132,9 @@ public class SoundTests
     [Fact]
     public void Tables_are_heard_when_something_changes()
     {
-        static ChipStack Chips(string bet, int color, long amount, int below = 0) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, 1, color, amount, below);
-        PlayerAtTable me = new("me", 0, new() { ["red"] = 100 }, 0, null);
-        RouletteGame open = new("table", "host", default, 0, default, Phase.Open, 0, null, [], [me], true, 1, 1000, true, new Dictionary<string, long>(), new Dictionary<string, Claim>(), []);
+        static ChipStack Chips(string bet, int color, long amount, int below = 0) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, Pile.Of(amount * 1000), color, amount * 1000, below);
+        PlayerAtTable me = new("me", 0, new() { ["red"] = Pile.Of(100_000) }, 0, null);
+        RouletteGame open = new("table", "host", default, 0, default, Phase.Open, 0, null, [], [me], true, 1000, RouletteGame.NoLimit, true, new Dictionary<string, long>(), new Dictionary<string, Claim>(), []);
         CasinoSound[] Heard(RouletteGame before, ChipStack[] old, RouletteGame now, ChipStack[] chips) => TableSounds.Heard((before, old), now, chips, "me").Select(c => c.Sound).ToArray();
 
         Assert.Empty(TableSounds.Heard(null, open, [Chips("red", 0, 100)], "me"));
@@ -149,7 +149,7 @@ public class SoundTests
         var rolling = open with { Phase = Phase.Rolling };
         RouletteGame Paying(long back) => open with { Phase = Phase.Paying, Players = [me with { Won = new(back, back > 0 ? ["red"] : []) }] };
         Assert.Equal([CasinoSound.Sweep], Heard(rolling, [Chips("red", 0, 100)], Paying(0), []));
-        Assert.Equal([CasinoSound.Payout, CasinoSound.Win], Heard(rolling, [Chips("red", 0, 100)], Paying(200), [Chips("red", 0, 100)]));
+        Assert.Equal([CasinoSound.Payout, CasinoSound.Win], Heard(rolling, [Chips("red", 0, 100)], Paying(200_000), [Chips("red", 0, 100)]));
         Assert.Empty(Heard(rolling, [], Paying(0), []));
         Assert.Equal((1, 0), (TableSounds.LoudAt(1), TableSounds.LoudAt(20)));
     }

@@ -4,11 +4,18 @@
 - [x] `/casino` opens the window, and isn't taken by another add-on
 - [ ] Switching the add-on off and on again in `/xlplugins` gives no error
 
+## Test in game: chips with values
+- [ ] Six chips to choose from, each with its value on it: 1K red, 5K blue, 25K green, 50K black, 100K purple, 1M gold
+- [ ] Clicking the same spot again and again builds a tower, in the window's amount and on the 3D table. It never swaps small chips for a larger one
+- [ ] The values on the 3D chips can be read with the camera close by
+- [ ] The colored disc under the chips, and the ring in the window, make clear whose chips they are
+- [ ] Opening for gil: **Smallest chip** and **Most per player in one round** only offer the chip values, and **No limit** warns
+- [ ] Frames per second with a few high towers
+
 ## Test in game: high roller table and sounds
 - [ ] **High roller table**: blue velvet, black and gold, cream padded edge, and **HIGH ROLLER** in gold on the cloth
 - [ ] It looks right by day, at night and indoors, and the velvet and padding don't flicker when the camera moves
-- [ ] With play chips it starts with 1,000,000, and the chips are 10,000, 25,000, 50,000 and 100,000. The classic table has 25 too
-- [ ] For gil, the lowest bet can't go under 10,000
+- [ ] Its chips are 25K, 50K, 100K and 1M. With play chips everyone starts with 100,000,000
 - [ ] Practice guests also open a high roller table when that is chosen
 - [ ] Choosing a chip, putting it on cloth, putting it on another chip and taking it back all sound different
 - [ ] **Spin**: a bell for last bets, the ball rolls and slows, ticks past the gold pieces, and the hops are heard exactly when they are seen
@@ -26,7 +33,7 @@ Watching and joining (**Let practice guests open a table in front of me**):
 - [ ] A table appears with a sign above it, and a guest bets on it every round
 - [ ] The sign is easy to read, at a good height, and disappears further away
 - [ ] The table is listed under **Tables nearby**. **Ask for a seat** only works after ticking that bets are on trust
-- [ ] After sitting down, my chips have another color than the guest's, in the window and on the 3D table
+- [ ] After sitting down, the disc under my chips has another color than the guest's, in the window and on the 3D table
 - [ ] After a round, the total with the bank is right. **Paid** settles it, also in parts
 - [ ] **Leave** with a total warns first, and **Unpaid** keeps it. **Cross off** removes it
 

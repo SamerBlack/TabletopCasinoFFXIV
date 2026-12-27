@@ -33,5 +33,15 @@ public static class PrintPlan
         return Parts((left, top, left + NumberWide, top + NumberHigh));
     }
 
+    // The value on a chip, right of the last number: a square around the round middle of the chip
+    public const int ChipSize = 140;
+    public static (int Left, int Top) ChipPixels(int value) => (NumberPixels(36).Left + NumberWide + Apart + value * (ChipSize + Apart), NumberPixels(36).Top);
+
+    public static Vector4 Chip(int value)
+    {
+        var (left, top) = ChipPixels(value);
+        return Parts((left, top, left + ChipSize, top + ChipSize));
+    }
+
     private static Vector4 Parts((int Left, int Top, int Right, int Bottom) p) => new Vector4(p.Left, p.Top, p.Right, p.Bottom) / new Vector4(Width, Height, Width, Height);
 }
