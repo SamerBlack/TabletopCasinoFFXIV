@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Conditions;
 using TerraFX.Interop.DirectX;
@@ -9,6 +10,7 @@ namespace TabletopCasino.World;
 // Shows tables in the game world. After an error it stays off until the plugin is loaded again.
 public sealed unsafe class WorldTables : IDisposable
 {
+    private readonly Task<TableRenderer.Prepared> prepared = Task.Run(() => new TableRenderer.Prepared());
     private TableRenderer? renderer;
     private GameScene? scene;
 
@@ -23,12 +25,12 @@ public sealed unsafe class WorldTables : IDisposable
 
     public void Draw()
     {
-        if (Failed || Tables.Count == 0 || !Allowed)
+        if (Failed || Tables.Count == 0 || !Allowed || !prepared.IsCompleted)
             return;
         try
         {
             var device = (ID3D11Device*)Plugin.PluginInterface.UiBuilder.DeviceHandle;
-            renderer ??= new TableRenderer(device);
+            renderer ??= new TableRenderer(device, prepared.Result);
             scene ??= new GameScene(device);
             if (!scene.TryRead(true, true, out var input))
                 return;

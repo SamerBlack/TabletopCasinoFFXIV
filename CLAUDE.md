@@ -54,6 +54,7 @@ Windows and anything that reads the game can only be tested in game, by the user
 - The game's depth runs backwards: 1 is close, 0 is far.
 - Felt, leather, wood and gold are worked out in `TableRenderer`'s shader, from numbers in `Surface` (`Mesh.cs`). Only the print (lines, numbers, ovals) is a picture. Details smaller than a pixel must fade out (`Calm`), or they flicker.
 - With upscaling the game keeps no record of its menus, so then the table covers them.
+- `TableRenderer.Prepared` (shader, models, print) takes most of a second, so it is made in the background when the add-on loads. Keep slow work in there.
 - Free graphics objects between frames only (see `Plugin.Dispose`).
 
 ## Working style

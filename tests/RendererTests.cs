@@ -17,6 +17,7 @@ public sealed unsafe class RendererTests : IDisposable
 
     private readonly ID3D11Device* device;
     private readonly ID3D11DeviceContext* context;
+    private static readonly Lazy<TableRenderer.Prepared> Prepared = new();
     private readonly TableRenderer renderer;
     private PlacedTable[] table = [new(new Vector3(100, 5, -40), 0.4f, WheelSpin.At(100, 17))];
     private readonly Matrix4x4 facing = Look(Spot(0, 1.9f, 2.3f), Spot(0, 0.4f, 0));
@@ -31,7 +32,7 @@ public sealed unsafe class RendererTests : IDisposable
         Check(DirectX.D3D11CreateDevice(null, D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_WARP, default, 0, null, 0, D3D11.D3D11_SDK_VERSION, &d, null, &c));
         device = d;
         context = c;
-        renderer = new TableRenderer(device);
+        renderer = new TableRenderer(device, Prepared.Value);
     }
 
     public void Dispose()
@@ -188,7 +189,7 @@ public sealed unsafe class RendererTests : IDisposable
     {
         (double Red, double Green, double Blue) Light((int R, int G, int B) ground, string name, bool menu = false)
         {
-            using var fresh = new TableRenderer(device);
+            using var fresh = new TableRenderer(device, Prepared.Value);
             var screen = Screen((x, _) => menu && x < Width / 2 ? (255, 0, 255, 255) : (ground.R, ground.G, ground.B, 0));
             var picture = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = facing, Screen = screen, MenuMask = menu ? screen : null }, fresh);
             screen->Release();

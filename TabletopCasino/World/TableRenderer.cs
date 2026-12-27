@@ -47,8 +47,40 @@ public sealed unsafe class TableRenderer : IDisposable
         public float ProbeWeight; // the size must be a multiple of 16
     }
 
-    private readonly record struct Part(uint Count, uint FirstIndex, int FirstVertex);
-    private sealed record Model(Part Table, Part Leg, Part Bowl, Part Rotor, Part[] Chips);
+    internal readonly record struct Part(uint Count, uint FirstIndex, int FirstVertex);
+    internal sealed record Model(Part Table, Part Leg, Part Bowl, Part Rotor, Part[] Chips);
+
+    // What takes long to make and needs no graphics card. Make it in the background, or the game stands still for a second.
+    public sealed class Prepared
+    {
+        private static readonly (string Entry, string Target)[] Programs = [("TableVS", "vs_5_0"), ("ScreenVS", "vs_5_0"), ("TablePS", "ps_5_0"), ("ScreenPS", "ps_5_0"), ("ProbePS", "ps_5_0")];
+
+        internal readonly Dictionary<string, byte[]> Code = Programs.ToDictionary(p => p.Entry, p => Compile(Sizes + Shaders, p.Entry, p.Target));
+        internal readonly byte[] ClassicPrint = TablePicture.Make(false), HighRollerPrint = TablePicture.Make(true);
+        internal readonly List<Vertex> Vertices = [];
+        internal readonly List<int> Indices = [];
+        internal readonly Part Ball, Shadow;
+        internal readonly Model Classic, HighRoller;
+
+        public Prepared()
+        {
+            Classic = AddModel(TableLook.Classic);
+            HighRoller = AddModel(TableLook.HighRoller);
+            Ball = Add(TableShapes.Ball());
+            Shadow = Add(TableShapes.Shadow());
+        }
+
+        private Model AddModel(TableLook look) => new(Add(TableShapes.Table(look)), Add(TableShapes.Leg(look)), Add(TableShapes.Bowl(look)), Add(TableShapes.Rotor(look)),
+            TableShapes.PlayerColors.Select(color => Add(TableShapes.PlayerChip(color, look))).ToArray());
+
+        private Part Add(Mesh mesh)
+        {
+            var part = new Part((uint)mesh.Indices.Count, (uint)Indices.Count, Vertices.Count);
+            Vertices.AddRange(mesh.Vertices);
+            Indices.AddRange(mesh.Indices);
+            return part;
+        }
+    }
 
     // The sizes that the shader needs to know: the cloth, and the padded edge along and across
     private static readonly string Sizes = FormattableString.Invariant($"""
@@ -445,7 +477,7 @@ public sealed unsafe class TableRenderer : IDisposable
     private ID3D11RenderTargetView* resultTarget;
     private ID3D11ShaderResourceView* resultView;
 
-    public TableRenderer(ID3D11Device* device)
+    public TableRenderer(ID3D11Device* device, Prepared prepared)
     {
         this.device = device;
         device->AddRef();
@@ -459,10 +491,11 @@ public sealed unsafe class TableRenderer : IDisposable
             Check(device->CreateDeferredContext(0, &made));
             context = Own(made);
 
-            var code = Compile("TableVS", "vs_5_0");
-            fixed (ID3D11VertexShader** p = &tableVs) Check(device->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), null, p));
+            fixed (byte* code = prepared.Code["TableVS"])
+            fixed (ID3D11VertexShader** p = &tableVs) Check(device->CreateVertexShader(code, (nuint)prepared.Code["TableVS"].Length, null, p));
             Own(tableVs);
             fixed (byte* position = "POSITION\0"u8, normal = "NORMAL\0"u8, color = "COLOR\0"u8, surface = "SURFACE\0"u8, print = "PRINT\0"u8)
+            fixed (byte* code = prepared.Code["TableVS"])
             fixed (ID3D11InputLayout** p = &layout)
             {
                 var parts = stackalloc D3D11_INPUT_ELEMENT_DESC[]
@@ -473,17 +506,17 @@ public sealed unsafe class TableRenderer : IDisposable
                     Input(surface, DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT, 40),
                     Input(print, DXGI_FORMAT.DXGI_FORMAT_R32G32_FLOAT, 44),
                 };
-                Check(device->CreateInputLayout(parts, 5, code->GetBufferPointer(), code->GetBufferSize(), p));
+                Check(device->CreateInputLayout(parts, 5, code, (nuint)prepared.Code["TableVS"].Length, p));
             }
             Own(layout);
-            code = Compile("ScreenVS", "vs_5_0");
-            fixed (ID3D11VertexShader** p = &screenVs) Check(device->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), null, p));
+            fixed (byte* code = prepared.Code["ScreenVS"])
+            fixed (ID3D11VertexShader** p = &screenVs) Check(device->CreateVertexShader(code, (nuint)prepared.Code["ScreenVS"].Length, null, p));
             Own(screenVs);
-            code = Compile("TablePS", "ps_5_0");
-            fixed (ID3D11PixelShader** p = &tablePs) Check(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), null, p));
+            fixed (byte* code = prepared.Code["TablePS"])
+            fixed (ID3D11PixelShader** p = &tablePs) Check(device->CreatePixelShader(code, (nuint)prepared.Code["TablePS"].Length, null, p));
             Own(tablePs);
-            classicPrint = Print(false);
-            highRollerPrint = Print(true);
+            classicPrint = Print(prepared.ClassicPrint);
+            highRollerPrint = Print(prepared.HighRollerPrint);
             var samplerDesc = new D3D11_SAMPLER_DESC
             {
                 Filter = D3D11_FILTER.D3D11_FILTER_ANISOTROPIC,
@@ -496,11 +529,11 @@ public sealed unsafe class TableRenderer : IDisposable
             };
             fixed (ID3D11SamplerState** p = &smoothly) Check(device->CreateSamplerState(&samplerDesc, p));
             Own(smoothly);
-            code = Compile("ScreenPS", "ps_5_0");
-            fixed (ID3D11PixelShader** p = &screenPs) Check(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), null, p));
+            fixed (byte* code = prepared.Code["ScreenPS"])
+            fixed (ID3D11PixelShader** p = &screenPs) Check(device->CreatePixelShader(code, (nuint)prepared.Code["ScreenPS"].Length, null, p));
             Own(screenPs);
-            code = Compile("ProbePS", "ps_5_0");
-            fixed (ID3D11PixelShader** p = &probePs) Check(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), null, p));
+            fixed (byte* code = prepared.Code["ProbePS"])
+            fixed (ID3D11PixelShader** p = &probePs) Check(device->CreatePixelShader(code, (nuint)prepared.Code["ProbePS"].Length, null, p));
             Own(probePs);
             var probeDesc = new D3D11_TEXTURE2D_DESC(DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1, 1, 1, (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET));
             var nothing = stackalloc ushort[4];
@@ -513,23 +546,9 @@ public sealed unsafe class TableRenderer : IDisposable
             fixed (ID3D11ShaderResourceView** p = &probeView) Check(device->CreateShaderResourceView((ID3D11Resource*)probe, null, p));
             Own(probeView);
 
-            var allVertices = new List<Vertex>();
-            var allIndices = new List<int>();
-            Part Add(Mesh mesh)
-            {
-                var part = new Part((uint)mesh.Indices.Count, (uint)allIndices.Count, allVertices.Count);
-                allVertices.AddRange(mesh.Vertices);
-                allIndices.AddRange(mesh.Indices);
-                return part;
-            }
-            Model AddModel(TableLook look) => new(Add(TableShapes.Table(look)), Add(TableShapes.Leg(look)), Add(TableShapes.Bowl(look)), Add(TableShapes.Rotor(look)),
-                TableShapes.PlayerColors.Select(color => Add(TableShapes.PlayerChip(color, look))).ToArray());
-            classic = AddModel(TableLook.Classic);
-            highRoller = AddModel(TableLook.HighRoller);
-            ball = Add(TableShapes.Ball());
-            shadow = Add(TableShapes.Shadow());
-            vertices = MakeBuffer<Vertex>(CollectionsMarshal.AsSpan(allVertices), D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER);
-            indices = MakeBuffer<int>(CollectionsMarshal.AsSpan(allIndices), D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER);
+            (classic, highRoller, ball, shadow) = (prepared.Classic, prepared.HighRoller, prepared.Ball, prepared.Shadow);
+            vertices = MakeBuffer<Vertex>(CollectionsMarshal.AsSpan(prepared.Vertices), D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER);
+            indices = MakeBuffer<int>(CollectionsMarshal.AsSpan(prepared.Indices), D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER);
             constants = MakeBuffer<Constants>([default], D3D11_BIND_FLAG.D3D11_BIND_CONSTANT_BUFFER);
 
             var blendDesc = new D3D11_BLEND_DESC();
@@ -577,7 +596,7 @@ public sealed unsafe class TableRenderer : IDisposable
     }
 
     // What is printed on one design's cloth and wheel, with smaller copies of itself, so it stays calm from far away
-    private ID3D11ShaderResourceView* Print(bool highRoller)
+    private ID3D11ShaderResourceView* Print(byte[] picture)
     {
         var desc = new D3D11_TEXTURE2D_DESC(DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, PrintPlan.Width, PrintPlan.Height, 1, 0,
             (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET),
@@ -588,7 +607,7 @@ public sealed unsafe class TableRenderer : IDisposable
         ID3D11ShaderResourceView* view;
         Check(device->CreateShaderResourceView((ID3D11Resource*)texture, null, &view));
         Own(view);
-        fixed (byte* pixels = TablePicture.Make(highRoller))
+        fixed (byte* pixels = picture)
             immediate->UpdateSubresource((ID3D11Resource*)texture, 0, null, pixels, PrintPlan.Width * 4, 0);
         immediate->GenerateMips(view);
         return view;
@@ -795,9 +814,7 @@ public sealed unsafe class TableRenderer : IDisposable
         (width, height) = (newWidth, newHeight);
     }
 
-    private ID3DBlob* Compile(string entry, string target) => Own(Compile(Sizes + Shaders, entry, target));
-
-    private static ID3DBlob* Compile(string shaders, string entry, string target)
+    private static byte[] Compile(string shaders, string entry, string target)
     {
         ID3DBlob* code;
         ID3DBlob* errors = null;
@@ -809,7 +826,9 @@ public sealed unsafe class TableRenderer : IDisposable
             if (errors != null) errors->Release();
             if (result.FAILED) throw new InvalidOperationException($"{entry}: {message}");
         }
-        return code;
+        var bytes = new Span<byte>(code->GetBufferPointer(), (int)code->GetBufferSize()).ToArray();
+        code->Release();
+        return bytes;
     }
 
     private static D3D11_INPUT_ELEMENT_DESC Input(byte* name, DXGI_FORMAT format, uint offset) => new()
