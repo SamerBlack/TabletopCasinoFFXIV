@@ -4,6 +4,31 @@
 - [x] `/casino` opens the window, and isn't taken by another add-on
 - [ ] Switching the add-on off and on again in `/xlplugins` gives no error
 
+## Test in game: gil tables, alone with practice guests
+Needs the practice server: double-click `Practice server.cmd`.
+
+Watching and joining (**Let practice guests open a table in front of me**):
+- [ ] A table appears with a sign above it, and a guest bets on it every round
+- [ ] The sign is easy to read, at a good height, and disappears further away
+- [ ] The table is listed under **Tables nearby**. **Ask for a seat** only works after ticking that bets are on trust
+- [ ] After sitting down, my chips have another color than the guest's, in the window and on the 3D table
+- [ ] After a round, the total with the bank is right. **Paid** settles it, also in parts
+- [ ] **Leave** with a total warns first, and **Unpaid** keeps it. **Cross off** removes it
+
+Being the bank (**Gil**, **Open a roulette table in front of me**):
+- [ ] The window shows the most I could lose, and that bets are on trust
+- [ ] **Let a practice guest ask for a seat**, then close the window: it opens again with the request
+- [ ] **Accept**, wait for the bets, **Spin**: the guest's total is right
+- [ ] **Guests say they paid**: I am asked whether that is right. **No** and **Yes** both do what they say
+- [ ] **Remove**, and **Close table** with an open total
+- [ ] With three guests: colors, chips on each other, and everything fits in the window
+- [ ] **Settings**: other people's tables and signs can be switched off
+
+Only with a second person, once a server is online:
+- [ ] Someone nearby sees the table, joins, and both see the same total
+- [ ] Walking away, teleporting and crashing during a round
+- [ ] A declined and an ignored request look the same
+
 ## Test in game: roulette with play chips
 Needs the practice server: double-click `Practice server.cmd`.
 - [ ] Without the server the window says how to start it, and connects by itself within a few seconds

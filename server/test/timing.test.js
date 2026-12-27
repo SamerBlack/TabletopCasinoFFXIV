@@ -54,7 +54,7 @@ describe("with time running faster", { concurrency: true }, () => {
     await new Promise((ok) => setTimeout(ok, 1000));
     const back = await connect(server, p.place, { player: p.id });
     back.send("sit", { table: p.table, key: p.key });
-    const table = await back.until("table");
+    const table = await back.until("table", (m) => m.seated);
     assert.equal(table.phase, "open");
     assert.ok([9900, 10100].includes(table.players[0].chips));
     await back.close();

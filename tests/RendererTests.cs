@@ -18,7 +18,7 @@ public sealed unsafe class RendererTests : IDisposable
     private readonly ID3D11Device* device;
     private readonly ID3D11DeviceContext* context;
     private readonly TableRenderer renderer;
-    private readonly PlacedTable[] table = [new(new Vector3(100, 5, -40), 0.4f, WheelSpin.At(100, 17))];
+    private PlacedTable[] table = [new(new Vector3(100, 5, -40), 0.4f, WheelSpin.At(100, 17))];
     private readonly Matrix4x4 facing = Look(Spot(0, 1.9f, 2.3f), Spot(0, 0.4f, 0));
 
     // A place measured from the table: x along it, z towards the players
@@ -79,12 +79,43 @@ public sealed unsafe class RendererTests : IDisposable
     }
 
     [Fact]
+    public void Several_tables_at_once()
+    {
+        var from = Look(new Vector3(0, 3.5f, 5.5f), new Vector3(0, 0.3f, -0.5f));
+        var input = new SceneInput { Width = Width, Height = Height, ViewProjection = from };
+        var chips = new[] { new ChipStack(RouletteBets.All["red"].X, RouletteBets.All["red"].Z, 8, 3) };
+        var (left, right, back) = (table[0] with { Position = new Vector3(-1.8f, 0, 0) }, table[0] with { Position = new Vector3(1.8f, 0, 0), Rotation = 0.6f, Chips = chips }, table[0] with { Position = new Vector3(0, 0, -2.6f), Rotation = 3 });
+        byte[] Of(params PlacedTable[] tables)
+        {
+            table = tables;
+            return Draw(input).Rgba;
+        }
+        var alone = new[] { left, right, back }.Select(t => Of(t)).ToArray();
+        table = [left, right, back];
+        var together = Draw(input);
+        Save(together, "tables.bmp");
+        // The two in front look the same as when they are alone
+        foreach (var picture in alone.Take(2))
+        {
+            var (solid, same) = (0, 0);
+            for (var i = 0; i < picture.Length; i += 4)
+                if (picture[i + 3] == 255)
+                {
+                    solid++;
+                    same += Enumerable.Range(i, 3).All(n => Math.Abs(picture[n] - together.Rgba[n]) < 6) ? 1 : 0;
+                }
+            Assert.True(solid > 5000, $"{solid}");
+            Assert.True(same > 0.97 * solid, $"{same} of {solid}");
+        }
+    }
+
+    [Fact]
     public void Chips_lie_where_they_were_bet()
     {
         ChipStack Stack(string bet, int count, int color) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, count, color);
         var from = Look(Spot(0.3f, 1.25f, 0.55f), Spot(0.3f, 0.53f, -0.02f));
         var without = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = from });
-        table[0] = table[0] with { Chips = [Stack("17", 5, 0), Stack("17-20", 1, 0), Stack("25-26-28-29", 3, 1), Stack("0-1-2", 2, 2), Stack("red", 12, 0), Stack("dozen1", 4, 3), Stack("7-8-9-10-11-12", 2, 4), Stack("column1", 1, 5)] };
+        table[0] = table[0] with { Chips = [Stack("17", 5, 0), Stack("17", 4, 1) with { Below = 5 }, Stack("17", 3, 4) with { Below = 9 }, Stack("17-20", 1, 0), Stack("25-26-28-29", 3, 1), Stack("0-1-2", 2, 2), Stack("red", 12, 0), Stack("dozen1", 4, 3), Stack("7-8-9-10-11-12", 2, 4), Stack("column1", 1, 5)] };
         var with = Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = from });
         Save(with, "chips.bmp");
         int Changed(string bet)

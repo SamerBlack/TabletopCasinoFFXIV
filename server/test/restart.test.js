@@ -20,7 +20,7 @@ test("a server restart loses nothing", async () => {
     own = await start(1, folder);
     const back = await connect(own, p.place, { player: p.id });
     back.send("sit", { table: p.table, key: p.key });
-    assert.deepEqual((await back.until("table")).players[0].bets, { 17: 10, red: 40 });
+    assert.deepEqual((await back.until("table", (m) => m.seated)).players[0].bets, { 17: 10, red: 40 });
     await back.until("table", (m) => m.phase === "rolling", 7000);
   } finally {
     await own?.stop();

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
@@ -15,12 +17,14 @@ public sealed class MainWindow : Window
 
     private readonly Plugin plugin;
     private string? problem;
+    private string? agreed; // the table for which the player ticked that bets are on trust
+    private readonly Dictionary<string, (long Total, int Amount)> amounts = []; // typed next to Paid, by player
 
     // What stands after ### is the window's fixed id: the title can change without losing its place on screen
     public MainWindow(Plugin plugin) : base("Tabletop Casino###TabletopCasinoRoulette")
     {
         this.plugin = plugin;
-        Size = new Vector2(720, 510);
+        Size = new Vector2(720, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(520, 300), MaximumSize = new Vector2(1600, 1200) };
     }
@@ -36,27 +40,182 @@ public sealed class MainWindow : Window
         }
         if (plugin.World.Failed)
             ImGui.TextColored(Warning, "The 3D table can't be drawn. Switch the add-on off and on in /xlplugins to try again.");
-        if (plugin.Table.Game is { } game)
-            DrawTable(plugin.Table, game);
-        else
-            DrawStart(plugin.Table);
+        if (!ImGui.BeginTabBar("tabs"))
+            return;
+        if (ImGui.BeginTabItem("Table"))
+        {
+            if (plugin.Table.Game is { } game)
+                DrawTable(plugin.Table, game);
+            else
+                DrawStart(plugin.Table);
+            ImGui.EndTabItem();
+        }
+        var unpaid = plugin.Configuration.Unpaid;
+        if (ImGui.BeginTabItem(unpaid.Count > 0 ? $"Unpaid ({unpaid.Count})###unpaid" : "Unpaid###unpaid"))
+        {
+            DrawUnpaid(unpaid);
+            ImGui.EndTabItem();
+        }
+        if (ImGui.BeginTabItem("Settings"))
+        {
+            DrawSettings(plugin.Configuration);
+            ImGui.EndTabItem();
+        }
+        ImGui.EndTabBar();
     }
 
     private void DrawStart(RouletteTable table)
     {
-        ImGui.TextWrapped("Roulette with play chips, for practice. Everyone starts with 10,000 chips, and nobody owes anything.");
-        ImGui.Spacing();
         DrawConnection(table);
         if (table.State == LinkState.Online && table.Seat != null && !table.Elsewhere)
             ImGui.TextUnformatted("Going back to your table...");
         if (table is { Seat: not null, Elsewhere: true })
-            ImGui.TextWrapped("Your table is in another place. It closes 5 minutes after you left it. If you open one here, you can't go back to it.");
-        ImGui.BeginDisabled(!table.CanOpen || !WorldTables.Allowed);
-        if (ImGui.Button("Open a roulette table in front of me") && FindSpot() is { } spot)
-            table.Open(spot);
-        ImGui.EndDisabled();
+            ImGui.TextWrapped("Your seat is at a table in another place. It is kept for 5 minutes after you left. If you sit down here, you can't go back to it.");
         if ((problem ?? table.Notice) is { } text)
             ImGui.TextColored(Warning, text);
+
+        Header("Open a table");
+        DrawOpen(table);
+        Header("Tables nearby");
+        DrawNearby(table);
+        if (!Practice)
+            return;
+        Header("Try it alone");
+        ImGui.TextWrapped("Practice guests are pretend people, only on this PC. They open a gil table and play at it, so you can watch and ask for a seat.");
+        if (plugin.Guests.Count > 0)
+            DrawGuestsLeave();
+        else if (Button("Let practice guests open a table in front of me", table.CanOpen && WorldTables.Allowed) && FindSpot() is { } spot)
+            plugin.Guests.Add(new PracticeGuest(BankName) { Opens = spot });
+        // The second one can only ask when the table is there
+        if (plugin.Guests is [{ Table: { } open, Opens: not null }])
+            plugin.Guests.Add(new PracticeGuest(GuestName) { Wants = open });
+    }
+
+    private const string BankName = "Practice bank", GuestName = "Practice guest";
+    private static bool Practice => ServerAddress.IsThisPc;
+
+    private void DrawGuestsLeave()
+    {
+        if (ImGui.Button("Send the practice guests away"))
+            plugin.Guests.ForEach(g => g.Leave());
+    }
+
+    private static void Header(string text)
+    {
+        ImGui.Spacing();
+        ImGui.TextColored(Gold, text);
+        ImGui.Separator();
+    }
+
+    private void DrawOpen(RouletteTable table)
+    {
+        var configuration = plugin.Configuration;
+        var changed = false;
+        if (ImGui.RadioButton("Play chips", !configuration.OpenGil))
+            (configuration.OpenGil, changed) = (false, true);
+        ImGui.SameLine();
+        if (ImGui.RadioButton("Gil", configuration.OpenGil))
+            (configuration.OpenGil, changed) = (true, true);
+        if (configuration.OpenGil)
+        {
+            var (low, high) = (configuration.Low, configuration.High);
+            if (Amount("Lowest bet", ref low))
+                (configuration.Low, configuration.High, changed) = (low, Math.Max(low, configuration.High), true);
+            if (Amount("Most per player in one round", ref high))
+                (configuration.High, configuration.Low, changed) = (high, Math.Min(high, configuration.Low), true);
+            ImGui.TextWrapped($"You are the bank and don't bet. Bets from {Money(configuration.Low)} to {Money(configuration.High)} gil. With {RouletteGame.Seats} players, the most you could lose in one round is {Money(RouletteGame.Seats * 35L * configuration.High)} gil.");
+            ImGui.TextColored(Warning, Trust);
+        }
+        else
+            ImGui.TextWrapped("For practice. Everyone starts with 10,000 chips, you play too, and nobody owes anything.");
+        var watch = configuration.OthersCanWatch;
+        if (ImGui.Checkbox("Others nearby can watch", ref watch))
+            (configuration.OthersCanWatch, changed) = (watch, true);
+        if (changed)
+            configuration.Save();
+        if (Button("Open a roulette table in front of me", table.CanOpen && WorldTables.Allowed) && FindSpot() is { } spot)
+            table.Open(spot, configuration.OpenGil, configuration.Low, configuration.High, configuration.OthersCanWatch);
+    }
+
+    private const string Trust = "Bets are on trust. The add-on can't make anyone pay.";
+
+    private static bool Amount(string label, ref int value)
+    {
+        ImGui.SetNextItemWidth(130 * ImGuiHelpers.GlobalScale);
+        if (!ImGui.InputInt(label, ref value, 0, 0))
+            return false;
+        value = Math.Clamp(value, 1, (int)RouletteTable.MostAtOnce);
+        return true;
+    }
+
+    private void DrawNearby(RouletteTable table)
+    {
+        var none = true;
+        foreach (var other in plugin.Nearby)
+        {
+            none = false;
+            ImGui.PushID(other.Id);
+            var here = plugin.IsHere(other.Host);
+            ImGui.TextUnformatted($"{(here ? plugin.NameOf(other.Host) : null) ?? UnpaidList.NoName}: {Rules(other)}");
+            ImGui.TextDisabled(other.Visible ? $"{other.Players.Count} of {RouletteGame.Seats} seats taken. Others can watch." : "Only players can see the game.");
+            if (table.Asking?.Table == other.Id)
+                ImGui.TextColored(Gold, $"You asked for a seat. Waiting for an answer... {Math.Ceiling(Math.Max(0, table.Asking.Until - RouletteTable.Now))}");
+            else if (!here)
+                ImGui.TextDisabled("The host isn't here right now.");
+            else
+            {
+                var trusts = agreed == other.Id;
+                if (other.Gil && ImGui.Checkbox(Trust, ref trusts))
+                    agreed = trusts ? other.Id : null;
+                if (Button("Ask for a seat", table.CanOpen && table.Asking == null && (trusts || !other.Gil)))
+                    table.Join(other.Id);
+            }
+            ImGui.Spacing();
+            ImGui.PopID();
+        }
+        if (none)
+            ImGui.TextDisabled("None at the moment.");
+    }
+
+    public static string Rules(RouletteGame game) => game.Gil ? $"roulette for gil, {Money(game.Low)} to {Money(game.High)} per round" : "roulette with play chips";
+
+    private void DrawUnpaid(List<Unpaid> unpaid)
+    {
+        ImGui.TextWrapped("What isn't settled yet, saved only on this PC. At an open table, settle it with Paid. The rest you cross off yourself.");
+        ImGui.Spacing();
+        if (unpaid.Count == 0)
+            ImGui.TextDisabled("Nothing.");
+        Unpaid? crossed = null;
+        foreach (var (index, entry) in unpaid.Index())
+        {
+            ImGui.PushID(index);
+            if (Button("Cross off", entry.Table != plugin.Table.Seat?.Table))
+                crossed = entry;
+            ImGui.SameLine();
+            ImGui.TextColored(entry.Amount > 0 ? Green : Red, entry.Amount > 0 ? $"{entry.Name} owes you {Money(entry.Amount)} gil" : $"You owe {entry.Name} {Money(-entry.Amount)} gil");
+            ImGui.SameLine();
+            ImGui.TextDisabled(entry.When.ToString("d MMM, HH:mm", CultureInfo.InvariantCulture));
+            ImGui.PopID();
+        }
+        if (crossed == null)
+            return;
+        unpaid.Remove(crossed);
+        plugin.Configuration.Save();
+    }
+
+    private static void DrawSettings(Configuration configuration)
+    {
+        var (tables, signs) = (configuration.ShowTables, configuration.ShowSigns);
+        if (ImGui.Checkbox("Show other people's tables in the world", ref tables))
+        {
+            configuration.ShowTables = tables;
+            configuration.Save();
+        }
+        if (ImGui.Checkbox("Show signs above tables", ref signs))
+        {
+            configuration.ShowSigns = signs;
+            configuration.Save();
+        }
     }
 
     private static void DrawConnection(RouletteTable table)
@@ -94,25 +253,65 @@ public sealed class MainWindow : Window
             DrawStatus(table, game);
         DrawLast(game);
 
-        // As large as fits, with room for two rows below
+        // As large as fits, with room for the rows below
         var room = ImGui.GetContentRegionAvail();
         var cloth = RouletteLayout.Printed;
-        var width = MathF.Min(room.X, (room.Y - 3.4f * ImGui.GetFrameHeightWithSpacing()) * (cloth.Right - cloth.Left) / (cloth.Bottom - cloth.Top));
+        var accounts = Accounts(game).ToList();
+        var requests = plugin.Requests.ToList();
+        var rows = (table.Betting ? 3.4f : 1.4f) + accounts.Count + requests.Count + (game.Gil ? 1 : 0) + (Practice && table.IsHost ? 1 : 0);
+        var width = MathF.Min(room.X, (room.Y - rows * ImGui.GetFrameHeightWithSpacing()) * (cloth.Right - cloth.Left) / (cloth.Bottom - cloth.Top));
         width = MathF.Max(width, 300 * ImGuiHelpers.GlobalScale);
         var configuration = plugin.Configuration;
-        if (RouletteField.Draw(width, table.Bets, table.CanBet, configuration.Chip, game.Phase == Phase.Paying ? game.Last[0] : null) is { } bet)
-            table.Place(bet.Name, configuration.Chip);
+        var values = ChipStack.Values(game);
+        var chosen = game.Gil ? configuration.GilChip : configuration.Chip;
+        var chip = values.Contains(chosen) ? chosen : values[0];
+        var stacks = ChipStack.Of(game, table.Seat!.Player, table.Bets);
+        if (RouletteField.Draw(width, stacks, table.Bets, table.CanBet, chip, table.Me?.Seat ?? 0, game.Phase == Phase.Paying ? game.Last[0] : null) is { } bet)
+            table.Place(bet.Name, chip);
 
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("Chip:");
-        foreach (var value in ChipStack.Values)
+        if (table.Betting)
+            DrawBetting(table, game, values, chip);
+        foreach (var player in requests)
+            DrawRequest(table, player);
+        if (game.Gil)
+            ImGui.TextColored(Warning, "Pay by trading in the game, then press Paid. " + Trust);
+        foreach (var player in accounts)
+            DrawAccount(table, game, player);
+
+        if (table.IsHost)
+        {
+            if (Button("Spin", table.CanSpin))
+                table.Spin();
+            ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
+            if (Button("Move it in front of me", table.CanSpin && WorldTables.Allowed) && FindSpot() is { } spot)
+                table.Move(spot);
+            ImGui.SameLine();
+        }
+        DrawGoing(table, game);
+        if (problem != null)
         {
             ImGui.SameLine();
-            if (ImGui.RadioButton(Money(value), configuration.Chip == value))
-            {
+            ImGui.TextColored(Warning, problem);
+        }
+        if (Practice && table.IsHost)
+            DrawGuests(table, game);
+    }
+
+    private void DrawBetting(RouletteTable table, RouletteGame game, IReadOnlyList<long> values, long chip)
+    {
+        var configuration = plugin.Configuration;
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Chip:");
+        foreach (var value in values)
+        {
+            ImGui.SameLine();
+            if (!ImGui.RadioButton(Money(value), chip == value))
+                continue;
+            if (game.Gil)
+                configuration.GilChip = value;
+            else
                 configuration.Chip = (int)value;
-                configuration.Save();
-            }
+            configuration.Save();
         }
         ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
         if (Button("Undo", table.CanUndo))
@@ -125,23 +324,154 @@ public sealed class MainWindow : Window
             table.Repeat();
 
         ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted($"On the table: {Money(table.OnTable)}     Chips left: {Money(table.Free)}");
-        if (table.Ready && table is { Free: 0, OnTable: 0 })
-            ImGui.TextColored(Warning, "You are out of chips. Close the table and open a new one to get 10,000 again.");
+        ImGui.TextUnformatted($"On the table: {Money(table.OnTable)}     {(game.Gil ? "You can still bet" : "Chips left")}: {Money(table.Free)}");
+        if (!game.Gil && table.Ready && table is { Free: 0, OnTable: 0 })
+            ImGui.TextColored(Warning, table.IsHost ? "You are out of chips. Close the table and open a new one to get 10,000 again." : "You are out of chips. Leave and ask for a seat again to get 10,000 again.");
+    }
 
-        if (Button("Spin", table.CanSpin))
-            table.Spin();
-        ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
-        if (Button("Move it in front of me", table.CanSpin && WorldTables.Allowed) && FindSpot() is { } spot)
-            table.Move(spot);
+    private void DrawRequest(RouletteTable table, string player)
+    {
+        ImGui.PushID(player);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(Gold, $"{Name(player)} asks for a seat.");
         ImGui.SameLine();
-        if (ImGui.Button("Close table"))
-            table.Close();
-        if (problem != null)
+        if (Button("Accept", table.Ready))
+            table.Answer(player, true);
+        ImGui.SameLine();
+        if (Button("Decline", table.Ready))
+            table.Answer(player, false);
+        ImGui.PopID();
+    }
+
+    // At a gil table, from out of sight the saved name is still known
+    private string Name(string player) => plugin.NameOf(player) ?? plugin.Configuration.Unpaid.FirstOrDefault(u => u.Other == player)?.Name ?? UnpaidList.NoName;
+
+    // The players this one has something to do with. A host sees everyone, also those who left with a total.
+    private IEnumerable<string> Accounts(RouletteGame game)
+    {
+        if (!plugin.Table.IsHost)
+            return game.Gil ? [plugin.Table.Seat!.Player] : [];
+        return game.Players.Select(p => p.Player).Where(p => p != game.Host).Union(game.Owed.Where(o => o.Value != 0).Select(o => o.Key));
+    }
+
+    private void DrawAccount(RouletteTable table, RouletteGame game, string player)
+    {
+        ImGui.PushID(player);
+        var other = Name(table.IsHost ? player : game.Host);
+        var seat = game.Players.FirstOrDefault(p => p.Player == player);
+        // What the other one owes me
+        var total = game.Owed.GetValueOrDefault(player) * (table.IsHost ? -1 : 1);
+        ImGui.AlignTextToFramePadding();
+        if (seat != null)
+        {
+            ImGui.ColorButton("##color", RouletteField.Paint(seat.Seat), ImGuiColorEditFlags.NoTooltip, new Vector2(ImGui.GetTextLineHeight()));
+            ImGui.SameLine();
+        }
+        if (!game.Gil)
+            ImGui.TextUnformatted(other);
+        else if (total == 0)
+            ImGui.TextUnformatted($"{other}: even");
+        else
+            ImGui.TextColored(total > 0 ? Green : Red, total > 0 ? $"{other} owes you {Money(total)}" : $"You owe {other} {Money(-total)}");
+        if (seat == null)
         {
             ImGui.SameLine();
-            ImGui.TextColored(Warning, problem);
+            ImGui.TextDisabled("Not at the table. You can settle it here when they sit down again.");
         }
+        else if (game.Gil)
+            DrawPaid(table, game, player, other, total);
+        if (table.IsHost && seat != null)
+        {
+            ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
+            if (Button("Remove", table.BetweenRounds))
+                table.Remove(player);
+        }
+        ImGui.PopID();
+    }
+
+    private void DrawPaid(RouletteTable table, RouletteGame game, string player, string other, long total)
+    {
+        if (game.Claims.TryGetValue(player, out var claim))
+        {
+            ImGui.SameLine();
+            if (claim.By == table.Seat!.Player)
+            {
+                ImGui.TextUnformatted($"Waiting for {other} to confirm {Money(claim.Amount)}.");
+                ImGui.SameLine();
+                if (Button("Take back", table.Ready))
+                    table.Confirm(player, claim.Amount, false);
+                return;
+            }
+            ImGui.TextColored(Gold, $"{other} says {Money(claim.Amount)} was paid. Is that right?");
+            ImGui.SameLine();
+            if (Button("Yes", table.Ready))
+                table.Confirm(player, claim.Amount, true);
+            ImGui.SameLine();
+            if (Button("No", table.Ready))
+                table.Confirm(player, claim.Amount, false);
+            return;
+        }
+        if (total == 0)
+            return;
+        // All of it, until something else is typed
+        var most = (int)Math.Min(Math.Abs(total), RouletteTable.MostAtOnce);
+        var amount = amounts.TryGetValue(player, out var typed) && typed.Total == total ? typed.Amount : most;
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(110 * ImGuiHelpers.GlobalScale);
+        if (ImGui.InputInt("##amount", ref amount, 0, 0))
+            amounts[player] = (total, amount = Math.Clamp(amount, 1, most));
+        ImGui.SameLine();
+        if (Button("Paid", table.Ready))
+            table.Paid(player, amount);
+    }
+
+    private void DrawGoing(RouletteTable table, RouletteGame game)
+    {
+        var unsettled = game.Owed.Values.Any(o => o != 0);
+        // Without a connection it is only forgotten here
+        if (Button(table.IsHost ? "Close table" : "Leave", table.BetweenRounds || !table.Ready))
+        {
+            if (unsettled)
+                ImGui.OpenPopup("unsettled");
+            else
+                Go(table);
+        }
+        if (!ImGui.BeginPopup("unsettled"))
+            return;
+        ImGui.TextUnformatted("Not everything is paid. It stays in your Unpaid list.");
+        if (ImGui.Button(table.IsHost ? "Close it anyway" : "Leave anyway"))
+        {
+            Go(table);
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Stay"))
+            ImGui.CloseCurrentPopup();
+        ImGui.EndPopup();
+    }
+
+    private static void Go(RouletteTable table)
+    {
+        if (table.IsHost || !table.Ready)
+            table.Close();
+        else
+            table.Leave();
+    }
+
+    private void DrawGuests(RouletteTable table, RouletteGame game)
+    {
+        if (Button("Let a practice guest ask for a seat", table.Ready && plugin.Guests.Count < 3))
+            plugin.Guests.Add(new PracticeGuest($"{GuestName} {Enumerable.Range(1, 3).First(n => plugin.Guests.All(g => g.Name != $"{GuestName} {n}"))}") { Wants = game.Id });
+        if (plugin.Guests.Count == 0)
+            return;
+        if (game.Gil)
+        {
+            ImGui.SameLine();
+            if (ImGui.Button("Guests say they paid"))
+                plugin.Guests.ForEach(g => g.SayPaid());
+        }
+        ImGui.SameLine();
+        DrawGuestsLeave();
     }
 
     private static bool Button(string text, bool enabled)
@@ -165,7 +495,12 @@ public sealed class MainWindow : Window
         }
         if (table.Outcome is not var (number, net))
         {
-            ImGui.TextColored(Gold, "Place your bets: click the field, then press Spin.");
+            ImGui.TextColored(Gold, table switch
+            {
+                { Betting: false } => "Wait for the bets, then press Spin.",
+                { IsHost: true } => "Place your bets: click the field, then press Spin.",
+                _ => "Place your bets: click the field. The host spins the wheel.",
+            });
             return;
         }
         var (name, color) = ColorOf(number);
@@ -175,7 +510,7 @@ public sealed class MainWindow : Window
         if (game.Phase != Phase.Open)
             return;
         ImGui.SameLine();
-        ImGui.TextColored(Gold, "Place your bets.");
+        ImGui.TextColored(Gold, table.Betting ? "Place your bets." : "Bets are open.");
     }
 
     private static void DrawLast(RouletteGame game)
@@ -188,6 +523,6 @@ public sealed class MainWindow : Window
         }
     }
 
-    private static (string Name, Vector4 Color) ColorOf(int number) =>
+    public static (string Name, Vector4 Color) ColorOf(int number) =>
         number == 0 ? ("green", Green) : RouletteLayout.IsRed(number) ? ("red", Red) : ("black", Light);
 }

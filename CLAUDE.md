@@ -7,10 +7,10 @@ Design and order of work: `docs/superpowers/specs/2026-12-26-tabletop-casino-des
 Open work and the in-game test list: `TODO.md`. For how add-ons are built, tested and released, use the skill `making-ffxiv-addons`.
 
 ## Where things are
-- `TabletopCasino/Core/`: no game code, compiled into the tests too. Keep it that way. `RouletteLayout.cs` (sizes, fields on the cloth), `WheelSpin.cs` (wheel and ball from time and result), `TableShapes.cs` (models), `Mesh.cs`, `PrintPlan.cs` (where things are in the printed picture), `Placement.cs` (where the table goes), `RouletteBets.cs` (every bet, and which one a click means), `RouletteTable.cs` (my seat, table and bets, as told by the server), `ServerLink.cs` (connection), `Messages.cs`, `ChipStack.cs` (chips on the cloth), `Scramble.cs` (ids).
+- `TabletopCasino/Core/`: no game code, compiled into the tests too. Keep it that way. `RouletteLayout.cs` (sizes, fields on the cloth), `WheelSpin.cs` (wheel and ball from time and result), `TableShapes.cs` (models), `Mesh.cs`, `PrintPlan.cs` (where things are in the printed picture), `Placement.cs` (where the table goes), `RouletteBets.cs` (every bet, and which one a click means), `RouletteTable.cs` (my seat, table and bets, requests, payments and other people's tables, as told by the server), `UnpaidList.cs` (what isn't settled, saved on this PC), `PracticeGuest.cs` (pretend people to try tables alone), `ServerLink.cs` (connection), `Messages.cs`, `ChipStack.cs` (chips on the cloth), `Scramble.cs` (ids).
 - `TabletopCasino/World/`: `TableRenderer.cs` (Direct3D) and `TablePicture.cs` (numbers and lines on cloth and wheel) have no game code and are tested off-screen. `GameScene.cs` (camera, depth and menus from the game), `ShownTable.cs` (fading, wheel and chips at this moment), `WorldTables.cs` (when tables show), `Surroundings.cs` (who and where the player is, room for a table).
-- `TabletopCasino/Plugin.cs`: entry, command, services. `TabletopCasino/Windows/`: `MainWindow.cs`, `RouletteField.cs` (the flat field to bet on).
-- `server/`: Cloudflare Worker with one Durable Object per place. `src/index.js` (tables, rounds), `src/roulette.js` (bets, chance, payouts), `PROTOCOL.md` (every message). It only runs on this PC so far: `Practice server.cmd`. `npm run deploy` would put it online, so only when the user says so.
+- `TabletopCasino/Plugin.cs`: entry, command, services. `TabletopCasino/Windows/`: `MainWindow.cs`, `RouletteField.cs` (the flat field to bet on), `TableSigns.cs` (signs above tables).
+- `server/`: Cloudflare Worker with one Durable Object per place. `src/index.js` (tables, joining, rounds, totals), `src/roulette.js` (bets, chance, payouts), `PROTOCOL.md` (every message). It only runs on this PC so far: `Practice server.cmd`. `npm run deploy` would put it online, so only when the user says so.
 
 ## Build and test
 ```
@@ -24,7 +24,7 @@ The last two can run at the same time. The server, after `npm install` in `serve
 npm test
 npm run test:plugin   # the add-on against a real server, after dotnet build tests
 ```
- The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
+ The renderer test saves `table.bmp`, `wheel.bmp`, `cloth.bmp`, `dealer.bmp`, `edge.bmp`, `print.bmp`, `chips.bmp`, `tables.bmp`, `far.bmp`, `slope.bmp` and `light-*.bmp` in `tests/bin/Debug/net10.0-windows/`: look at them after changing shapes or shading.
 
 Windows and anything that reads the game can only be tested in game, by the user.
 
@@ -40,6 +40,11 @@ Windows and anything that reads the game can only be tested in game, by the user
 ## Gotchas
 - The server decides everything. The add-on shows odds, but never works out what is won.
 - The names of bets are the same in `RouletteBets.cs` and `server/src/roulette.js`. `npm run test:plugin` checks that they mean the same.
+- Every person gets their own view of a table (`view` in `src/index.js`). A new field there has to say who may see it.
+- Closing, leaving and removing only work between rounds, so nobody can see the number and get away.
+- `owed` is seen from the host: more than 0 means the host owes the player. `Unpaid.Amount` is seen from this player.
+- Ids can be made up by anyone, so requests from characters who aren't in sight are never shown.
+- Practice guests only work with the server on this PC (`ServerAddress.IsThisPc`).
 - The saved seat holds a secret key. Never show or log it, nor names or ids.
 - My own newest bets come from `RouletteTable.Bets`, because the server may not have them yet. `count` says which ones it has.
 - The dealer stands at -Z looking towards +Z. The players stand at +Z, with the wheel at their left (-X).

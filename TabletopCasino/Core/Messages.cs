@@ -7,10 +7,15 @@ namespace TabletopCasino.Core;
 // Any message from the server; which parts are filled in depends on the type. See server/PROTOCOL.md.
 public sealed record ServerMessage(
     string? Type, string? Table, string? Key, string? About, string? Reason,
-    string? Id, string? Host, float[]? Position, float Rotation, float[]? Legs, string? Phase, double Elapsed, int? Result, List<int>? Last, List<PlayerAtTable>? Players);
+    string? Id, string? Host, float[]? Position, float Rotation, float[]? Legs, string? Phase, double Elapsed, int? Result, List<int>? Last, List<PlayerAtTable>? Players,
+    string? Kind = null, long Low = 1, long? High = null, bool Visible = true, bool Seated = false,
+    Dictionary<string, long>? Owed = null, Dictionary<string, Claim>? Claims = null, List<string>? Asks = null);
 
-// Chips counts those on the table too, until the round is paid
-public sealed record PlayerAtTable(string Player, long Chips, Dictionary<string, long> Bets, long Count, Winnings? Won);
+// Seat is for the color. Chips and Count are only filled in for this player. Chips counts those on the table too, until the round is paid.
+public sealed record PlayerAtTable(string Player, long Chips, Dictionary<string, long> Bets, long Count, Winnings? Won, int Seat = 0);
+
+// One of the two says that this much was paid, and the other hasn't answered yet
+public sealed record Claim(string By, long Amount);
 
 // Back: everything the player got, with the winning bets themselves in it
 public sealed record Winnings(long Back, List<string> Bets);
@@ -20,8 +25,15 @@ public enum Phase { Open, Closing, Rolling, Paying }
 // A table as the server last described it. PhaseBegan and Spin.Start are in seconds on RouletteTable.Now.
 public sealed record RouletteGame(
     string Id, string Host, Vector3 Position, float Rotation, Vector4 Legs, Phase Phase, double PhaseBegan,
-    (double Start, int Result)? Spin, IReadOnlyList<int> Last, IReadOnlyList<PlayerAtTable> Players)
+    (double Start, int Result)? Spin, IReadOnlyList<int> Last, IReadOnlyList<PlayerAtTable> Players,
+    // For gil the host is the bank. Low and High: the smallest bet, and the most one player may bet per round.
+    bool Gil, long Low, long High, bool Visible,
+    // By player, what the host owes them, or they owe the host when it is less than 0. Only the host gets those of others.
+    IReadOnlyDictionary<string, long> Owed, IReadOnlyDictionary<string, Claim> Claims,
+    IReadOnlyList<string> Asks) // who wants a seat, only for the host
 {
+    public const int Seats = 8;
+
     private const double LongAgo = 1000; // the wheel stands still
 
     // Null when something is missing. before: what was known about the same table
@@ -38,6 +50,7 @@ public sealed record RouletteGame(
             // The ball stays where it is until the next spin
             : m.Last.Count == 0 ? null : before?.Spin is { } landed && landed.Result == m.Last[0] ? landed : (now - LongAgo, m.Last[0]);
         return new RouletteGame(m.Id, m.Host, new Vector3(m.Position), m.Rotation, new Vector4(m.Legs), current, began, spin, m.Last,
-            m.Players.Where(p => p is { Player: not null, Bets: not null }).ToList());
+            m.Players.Where(p => p is { Player: not null, Bets: not null, Seat: >= 0 }).ToList(),
+            m.Kind == "gil", m.Low, m.High ?? long.MaxValue, m.Visible, m.Owed ?? [], m.Claims ?? [], m.Asks ?? []);
     }
 }

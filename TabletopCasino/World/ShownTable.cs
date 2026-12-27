@@ -14,6 +14,7 @@ public sealed class ShownTable
     private double shown;
     private double? leaving;
 
+    public RouletteGame? Game => leaving == null ? game : null;
     public PlacedTable? Now { get; private set; }
 
     // table: the one to show, or null. me and bets: see ChipStack.Of

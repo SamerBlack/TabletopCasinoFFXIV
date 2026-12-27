@@ -16,7 +16,7 @@ public enum LinkState { Off, Connecting, Online, Offline, NeedsUpdate }
 // what arrives waits in Messages until the plugin picks it up. A null message means the connection was lost.
 public sealed class ServerLink : IDisposable
 {
-    private const int Version = 1;
+    private const int Version = 2;
     private const int MaxMessageBytes = 256 * 1024;
     private const int TooOld = 4000; // closing code
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
@@ -28,10 +28,10 @@ public sealed class ServerLink : IDisposable
     private volatile LinkState state = LinkState.Connecting;
     private volatile Channel<string>? outbox; // one per connection, so nothing old is sent after reconnecting
 
-    public ServerLink(string server, string place, string player, TimeSpan? firstRetry = null)
+    public ServerLink(string server, string place, string player, bool watch, TimeSpan? firstRetry = null)
     {
         address = new Uri($"ws{server[4..]}/place/{place}/live"); // http -> ws, https -> wss
-        hello = JsonSerializer.Serialize(new { type = "hello", version = Version, player });
+        hello = JsonSerializer.Serialize(new { type = "hello", version = Version, player, watch });
         this.firstRetry = firstRetry ?? TimeSpan.FromSeconds(2);
         maxRetry = TimeSpan.FromSeconds(address.IsLoopback ? 4 : 60); // the player is waiting for a server they just started
         _ = Task.Run(Run);

@@ -3,16 +3,19 @@
 import { DurableObject } from "cloudflare:workers";
 import { BETS, draw, settle } from "./roulette.js";
 
-const VERSION = 1;
+const VERSION = 2;
 const MAX_MESSAGE = 8192;
 const MAX_PER_SECOND = 10;
 const MAX_CONNECTED = 500;
 const MAX_TABLES = 50;
+const SEATS = 8;
+const MAX_ASKS_PER_MINUTE = 5;
 const MAX_BET = 999_999_999;
 const START_CHIPS = 10_000;
 const REMEMBERED = 10;
 
 const MINUTE = 60_000;
+const ASK_TIME = MINUTE;
 const AWAY_TIME = 5 * MINUTE;
 const CHECK_TIME = 60 * MINUTE; // so a table is noticed as left even if a server restart cut everyone off
 const LASTS = { closing: 5000, rolling: 8000, paying: 4000 }; // "open" lasts until the host presses Spin
@@ -25,6 +28,7 @@ const newId = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8
 const isId = (value) => typeof value === "string" && ID.test(value);
 const isWhole = (value, least, most) => Number.isInteger(value) && value >= least && value <= most;
 const isNumber = (value) => Number.isFinite(value) && Math.abs(value) <= 100_000;
+const isBool = (value) => typeof value === "boolean";
 const isSpot = (m) => Array.isArray(m.position) && m.position.length === 3 && m.position.every(isNumber) && isNumber(m.rotation)
   && Array.isArray(m.legs) && m.legs.length === 4 && m.legs.every((l) => isNumber(l) && l >= 0 && l <= 1);
 const isBets = (bets) => bets !== null && typeof bets === "object" && !Array.isArray(bets)
@@ -44,7 +48,7 @@ export default {
   },
 };
 
-// One per place. Each connection remembers who it is: { player, table }, where table is the one it sits at
+// One per place. Each connection remembers who it is: { player, watch, table, asked: [times] }, where table is the one it sits at
 export class Place extends DurableObject {
   tables = new Map();
   speed = new WeakMap();
@@ -54,7 +58,7 @@ export class Place extends DurableObject {
     this.speedup = Number(env.SPEEDUP) || 1; // only the tests set this
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
-      for (const [key, value] of await ctx.storage.list({ prefix: "table:" })) this.tables.set(key.slice(6), value);
+      for (const [key, value] of await ctx.storage.list({ prefix: "table2:" })) this.tables.set(key.slice(7), value);
     });
   }
 
@@ -93,7 +97,7 @@ export class Place extends DurableObject {
   webSocketError(socket) { this.left(socket); }
 
   left(socket) {
-    this.checkHosts(socket);
+    this.checkSeats(socket);
     this.setTimer();
   }
 
@@ -116,53 +120,131 @@ export class Place extends DurableObject {
 
   save(id, table) {
     this.tables.set(id, table);
-    this.ctx.storage.put(`table:${id}`, table);
+    this.ctx.storage.put(`table2:${id}`, table);
   }
 
-  // Saves a table and shows it to everyone who sits there
-  changed(id, table) {
+  // Saves a table and shows it to everyone who may see it. listed: something changed that people who can't watch see too
+  changed(id, table, listed = false) {
     this.save(id, table);
-    const view = this.view(id, table);
-    for (const [socket, me] of this.people()) if (me.table === id) send(socket, view);
+    for (const [socket, me] of this.people())
+      if (me.table === id || (me.watch && (table.visible || listed))) send(socket, this.view(id, table, me));
   }
 
-  view(id, table) {
+  // For what only the host may notice
+  tellHost(id, table) {
+    this.save(id, table);
+    for (const [socket, me] of this.people()) if (me.table === id && me.player === table.host) send(socket, this.view(id, table, me));
+  }
+
+  // For what is between the host and one player
+  tellBoth(id, table, player) {
+    this.tellHost(id, table);
+    for (const [socket, me] of this.people()) if (me.table === id && me.player === player && player !== table.host) send(socket, this.view(id, table, me));
+  }
+
+  // What this one person may know
+  view(id, table, me) {
+    const seated = me.table === id, host = seated && me.player === table.host, watching = seated || table.visible;
+    const forTheTwo = (byPlayer) => Object.fromEntries(Object.entries(byPlayer).filter(([player]) => host || (seated && player === me.player)));
     return {
-      type: "table", id, host: table.host, position: table.position, rotation: table.rotation, legs: table.legs,
-      phase: table.phase, elapsed: Math.max(0, Math.round((Date.now() - table.since) * this.speedup)), result: table.result, last: table.last,
-      players: Object.entries(table.players).map(([player, { chips, bets, count, won }]) => ({ player, chips, bets, count, won })),
+      type: "table", id, host: table.host, kind: table.kind, low: table.low, high: table.high, visible: table.visible,
+      position: table.position, rotation: table.rotation, legs: table.legs, seated,
+      phase: watching ? table.phase : "open", elapsed: watching ? Math.max(0, Math.round((Date.now() - table.since) * this.speedup)) : 0,
+      result: watching ? table.result : null, last: watching ? table.last : [],
+      players: !watching ? [] : Object.entries(table.players).map(([player, { seat, bets, won, chips, count }]) =>
+        ({ player, seat, bets, won, ...(seated && player === me.player ? { chips, count } : {}) })),
+      owed: forTheTwo(table.owed),
+      claims: Object.fromEntries(Object.entries(forTheTwo(table.claims)).map(([player, { by, amount }]) => [player, { by, amount }])),
+      asks: host ? Object.entries(table.asks).filter(([, ask]) => !ask.dead).map(([player]) => player) : [],
     };
   }
 
   remove(id) {
+    const table = this.tables.get(id);
     this.tables.delete(id);
-    this.ctx.storage.delete(`table:${id}`);
+    this.ctx.storage.delete(`table2:${id}`);
+    for (const player of Object.keys(table.asks)) this.unanswered(id, player);
     for (const [socket, me] of this.people()) {
-      if (me.table !== id) continue;
-      socket.serializeAttachment({ ...me, table: null });
+      if (me.table === id) socket.serializeAttachment({ ...me, table: null });
+      else if (!me.watch) continue;
       send(socket, { type: "gone", table: id });
     }
   }
 
-  // Notes which hosts left and which came back
-  checkHosts(leaving) {
-    const here = new Set(this.people(leaving).map(([, me]) => `${me.table} ${me.player}`));
-    for (const [id, table] of this.tables) {
-      const present = here.has(`${id} ${table.host}`);
-      if (present === (table.away === null)) continue;
-      table.away = present ? null : Date.now();
-      this.save(id, table);
+  // Gives a player a seat. The total from an earlier visit is still there.
+  seat(id, table, player, key, sockets) {
+    const taken = Object.values(table.players).map((p) => p.seat);
+    table.players[player] = { key, seat: [...Array(SEATS).keys()].find((n) => !taken.includes(n)), chips: START_CHIPS, bets: {}, count: 0, won: null, away: null };
+    this.sitDown(id, key, sockets);
+  }
+
+  sitDown(id, key, sockets) {
+    for (const socket of sockets) {
+      socket.serializeAttachment({ ...socket.deserializeAttachment(), table: id });
+      send(socket, { type: "seat", table: id, key });
     }
   }
 
-  // The table and player a message is about, or a refusal
-  seated(me, message) {
+  // The total stays, in case they come back
+  standUp(id, table, player) {
+    delete table.players[player];
+    delete table.claims[player];
+    for (const [socket, me] of this.people()) {
+      if (me.table !== id || me.player !== player) continue;
+      socket.serializeAttachment({ ...me, table: null });
+      send(socket, { type: "left", table: id });
+      if (me.watch) send(socket, this.view(id, table, { ...me, table: null }));
+    }
+    this.changed(id, table);
+  }
+
+  unanswered(id, player) {
+    for (const [socket, me] of this.people()) if (me.player === player) send(socket, { type: "unanswered", table: id });
+  }
+
+  hasSeat(player) {
+    return [...this.tables.values()].some((t) => t.host === player || Object.hasOwn(t.players, player));
+  }
+
+  // Notes who left their seat and who came back, and drops the requests of those who went away
+  checkSeats(leaving) {
+    const people = this.people(leaving).map(([, me]) => me);
+    const here = new Set(people.map((me) => `${me.table} ${me.player}`)), connected = new Set(people.map((me) => me.player));
+    const awayNow = (player, id, before) => (here.has(`${id} ${player}`) ? null : before ?? Date.now());
+    for (const [id, table] of this.tables) {
+      const before = JSON.stringify(table);
+      table.away = awayNow(table.host, id, table.away);
+      for (const [player, p] of Object.entries(table.players)) p.away = awayNow(player, id, p.away);
+      const asks = Object.keys(table.asks).length;
+      for (const player of Object.keys(table.asks)) if (!connected.has(player)) delete table.asks[player];
+      if (Object.keys(table.asks).length !== asks) this.tellHost(id, table);
+      else if (JSON.stringify(table) !== before) this.save(id, table);
+    }
+  }
+
+  // The table a message is about, for someone who sits there
+  at(me, message) {
     need(isId(message.table), "message");
     const table = this.tables.get(message.table);
     need(table, "table");
-    need(me.table === message.table && Object.hasOwn(table.players, me.player), "seat");
+    need(me.table === message.table, "seat");
     this.advance(message.table, table);
-    return [message.table, table, table.players[me.player]];
+    return [message.table, table];
+  }
+
+  hosted(me, message) {
+    const [id, table] = this.at(me, message);
+    need(table.host === me.player, "host");
+    return [id, table];
+  }
+
+  // The player whose total a message is about: one of the two has to be asking
+  account(me, message) {
+    const [id, table] = this.at(me, message);
+    need(isId(message.player) && isWhole(message.amount, 1, MAX_BET), "message");
+    need(table.host === me.player || message.player === me.player, "host");
+    need(Object.hasOwn(table.players, message.player), "seat");
+    return [id, table, message.player];
   }
 
   // Time
@@ -173,21 +255,23 @@ export class Place extends DurableObject {
   advance(id, table) {
     const ends = this.phaseEnds(table);
     if (ends === null || ends > Date.now()) return;
-    const players = Object.values(table.players);
+    const players = Object.entries(table.players);
     if (table.phase === "closing") {
       table.phase = "rolling";
       table.result = draw(); // only now that nobody can bet any more
     } else if (table.phase === "rolling") {
       table.phase = "paying";
-      for (const p of players) {
+      for (const [player, p] of players) {
         p.won = settle(p.bets, table.result);
-        p.chips += p.won.back - total(p.bets);
+        const gain = p.won.back - total(p.bets);
+        if (table.kind === "chips") p.chips += gain;
+        else if (gain !== 0) table.owed[player] = (table.owed[player] ?? 0) + gain;
       }
       table.last = [table.result, ...table.last].slice(0, REMEMBERED);
       table.result = null;
     } else {
       table.phase = "open";
-      for (const p of players) [p.bets, p.won] = [{}, null];
+      for (const [, p] of players) [p.bets, p.won] = [{}, null];
     }
     table.since = Date.now();
     this.changed(id, table);
@@ -195,18 +279,32 @@ export class Place extends DurableObject {
 
   // One alarm covers whatever is due first
   setTimer() {
-    const due = [...this.tables.values()].map((t) => Math.min(
-      this.phaseEnds(t) ?? Infinity, t.away === null ? Date.now() + CHECK_TIME / this.speedup : t.away + AWAY_TIME / this.speedup));
+    const due = [];
+    for (const t of this.tables.values()) {
+      due.push(Date.now() + CHECK_TIME / this.speedup, ...Object.values(t.asks).map((ask) => ask.until));
+      const ends = this.phaseEnds(t);
+      // A round that has started is finished before anyone loses a seat
+      if (ends !== null) due.push(ends);
+      else due.push(...[t, ...Object.values(t.players)].filter((x) => x.away !== null).map((x) => x.away + AWAY_TIME / this.speedup));
+    }
     if (due.length) this.ctx.storage.setAlarm(Math.ceil(Math.min(...due)));
     else this.ctx.storage.deleteAlarm();
   }
 
   alarm() {
-    this.checkHosts();
+    this.checkSeats();
+    const now = Date.now(), tooLong = (x) => x.away !== null && x.away + AWAY_TIME / this.speedup <= now;
     for (const [id, table] of this.tables) {
       this.advance(id, table);
-      // A round that has started is finished first
-      if (table.phase === "open" && table.away !== null && table.away + AWAY_TIME / this.speedup <= Date.now()) this.remove(id);
+      for (const [player, ask] of Object.entries(table.asks)) {
+        if (ask.until > now) continue;
+        delete table.asks[player];
+        this.unanswered(id, player);
+        this.tellHost(id, table);
+      }
+      if (table.phase !== "open") continue;
+      if (tooLong(table)) this.remove(id);
+      else for (const [player, p] of Object.entries(table.players)) if (player !== table.host && tooLong(p)) this.standUp(id, table, player);
     }
     this.setTimer();
   }
@@ -224,66 +322,150 @@ const actions = {
       send(socket, { type: "old" });
       return socket.close(4000);
     }
-    need(isId(m.player), "message");
-    socket.serializeAttachment({ player: m.player, table: null });
-    this.checkHosts(); // in case a server restart cut people off unnoticed
+    need(isId(m.player) && isBool(m.watch), "message");
+    socket.serializeAttachment(me = { player: m.player, watch: m.watch, table: null, asked: [] });
+    this.checkSeats(); // in case a server restart cut people off unnoticed
     send(socket, { type: "welcome" });
+    if (me.watch) for (const [id, table] of this.tables) send(socket, this.view(id, table, me));
   },
 
   open(socket, m, me) {
-    need(isSpot(m), "message");
-    need(![...this.tables.values()].some((t) => t.host === me.player), "playing");
+    const gil = m.kind === "gil";
+    need(isSpot(m) && isBool(m.visible) && (gil || m.kind === "chips"), "message");
+    need(!gil || (isWhole(m.low, 1, MAX_BET) && isWhole(m.high, m.low, MAX_BET)), "message");
+    need(!this.hasSeat(me.player), "playing");
     need(this.tables.size < MAX_TABLES, "full");
     const [id, key] = [newId(), newId()];
-    socket.serializeAttachment({ ...me, table: id });
-    send(socket, { type: "seat", table: id, key });
-    this.changed(id, {
-      host: me.player, position: m.position, rotation: m.rotation, legs: m.legs,
-      phase: "open", since: Date.now(), result: null, last: [], away: null,
-      players: { [me.player]: { key, chips: START_CHIPS, bets: {}, count: 0, won: null } },
-    });
+    const table = {
+      host: me.player, key, kind: m.kind, low: gil ? m.low : 1, high: gil ? m.high : null, visible: m.visible,
+      position: m.position, rotation: m.rotation, legs: m.legs,
+      phase: "open", since: Date.now(), result: null, last: [], away: null, players: {}, owed: {}, claims: {}, asks: {},
+    };
+    // At a gil table the host is the bank, so they don't play
+    if (gil) this.sitDown(id, key, [socket]);
+    else this.seat(id, table, me.player, key, [socket]);
+    this.changed(id, table, true);
   },
 
   sit(socket, m, me) {
     need(isId(m.table) && isId(m.key), "message");
     const table = this.tables.get(m.table);
     need(table, "table");
-    need(Object.hasOwn(table.players, me.player) && table.players[me.player].key === m.key, "seat");
-    socket.serializeAttachment({ ...me, table: m.table });
-    this.checkHosts();
+    const key = table.host === me.player ? table.key : Object.hasOwn(table.players, me.player) ? table.players[me.player].key : null;
+    need(key === m.key, "seat");
+    socket.serializeAttachment(me = { ...me, table: m.table });
+    this.checkSeats();
     this.advance(m.table, table);
-    send(socket, this.view(m.table, table));
+    send(socket, this.view(m.table, table, me));
   },
 
-  move(socket, m, me) {
-    const [id, table] = this.seated(me, m);
-    need(isSpot(m), "message");
-    need(table.host === me.player, "host");
-    need(table.phase === "open", "closed");
-    [table.position, table.rotation, table.legs] = [m.position, m.rotation, m.legs];
+  join(socket, m, me) {
+    need(isId(m.table), "message");
+    const table = this.tables.get(m.table);
+    need(table, "table");
+    need(!this.hasSeat(me.player), "playing");
+    need(Object.keys(table.players).length < SEATS, "full");
+    const minuteAgo = Date.now() - MINUTE;
+    me.asked = me.asked.filter((t) => t > minuteAgo);
+    need(me.asked.length < MAX_ASKS_PER_MINUTE, "slow");
+    me.asked.push(Date.now());
+    socket.serializeAttachment(me);
+    // Asking again after a no looks the same as the first time, but the host isn't bothered twice in a minute
+    if (!Object.hasOwn(table.asks, me.player)) {
+      for (const [id, other] of this.tables)
+        if (Object.hasOwn(other.asks, me.player)) {
+          delete other.asks[me.player];
+          this.tellHost(id, other);
+        }
+      table.asks[me.player] = { until: Date.now() + ASK_TIME / this.speedup, dead: false };
+      this.tellHost(m.table, table);
+    }
+    send(socket, { type: "asked", table: m.table });
+  },
+
+  answer(socket, m, me) {
+    const [id, table] = this.hosted(me, m);
+    need(isId(m.player) && isBool(m.accept), "message");
+    need(Object.hasOwn(table.asks, m.player) && !table.asks[m.player].dead, "ask");
+    if (!m.accept) {
+      table.asks[m.player].dead = true; // it only runs out, so the other can't tell
+      return this.tellHost(id, table);
+    }
+    need(Object.keys(table.players).length < SEATS, "full");
+    const sockets = this.people().filter(([, who]) => who.player === m.player && who.table === null).map(([s]) => s);
+    delete table.asks[m.player];
+    if (sockets.length && !this.hasSeat(m.player)) this.seat(id, table, m.player, newId(), sockets);
     this.changed(id, table);
   },
 
+  leave(socket, m, me) {
+    const [id, table] = this.at(me, m);
+    need(table.host !== me.player, "host");
+    need(table.phase === "open", "closed");
+    this.standUp(id, table, me.player);
+  },
+
+  remove(socket, m, me) {
+    const [id, table] = this.hosted(me, m);
+    need(isId(m.player), "message");
+    need(m.player !== table.host, "host");
+    need(Object.hasOwn(table.players, m.player), "seat");
+    need(table.phase === "open", "closed");
+    this.standUp(id, table, m.player);
+  },
+
+  move(socket, m, me) {
+    const [id, table] = this.hosted(me, m);
+    need(isSpot(m), "message");
+    need(table.phase === "open", "closed");
+    [table.position, table.rotation, table.legs] = [m.position, m.rotation, m.legs];
+    this.changed(id, table, true);
+  },
+
   bet(socket, m, me) {
-    const [id, table, player] = this.seated(me, m);
+    const [id, table] = this.at(me, m);
+    need(Object.hasOwn(table.players, me.player), "seat");
+    const player = table.players[me.player];
     need(isBets(m.bets) && Number.isSafeInteger(m.count), "message");
     need(table.phase === "open" || table.phase === "closing", "closed");
-    need(total(m.bets) <= player.chips, "chips");
+    if (table.kind === "gil") need(total(m.bets) <= table.high && Object.values(m.bets).every((amount) => amount >= table.low), "limits");
+    else need(total(m.bets) <= player.chips, "chips");
     [player.bets, player.count] = [m.bets, m.count];
     this.changed(id, table);
   },
 
   spin(socket, m, me) {
-    const [id, table] = this.seated(me, m);
-    need(table.host === me.player, "host");
+    const [id, table] = this.hosted(me, m);
     need(table.phase === "open", "closed");
     [table.phase, table.since] = ["closing", Date.now()];
     this.changed(id, table);
   },
 
+  paid(socket, m, me) {
+    const [id, table, player] = this.account(me, m);
+    const owed = table.owed[player] ?? 0;
+    need(m.amount <= Math.abs(owed), "amount");
+    need((table.claims[player]?.by ?? me.player) === me.player, "claim");
+    // The change is fixed now, because more rounds can be played before the other one answers
+    table.claims[player] = { by: me.player, amount: m.amount, change: owed > 0 ? -m.amount : m.amount };
+    this.tellBoth(id, table, player);
+  },
+
+  confirm(socket, m, me) {
+    const [id, table, player] = this.account(me, m);
+    need(isBool(m.yes), "message");
+    const claim = table.claims[player];
+    need(claim?.amount === m.amount, "amount");
+    need(!m.yes || claim.by !== me.player, "claim");
+    if (m.yes) table.owed[player] += claim.change;
+    delete table.claims[player];
+    this.tellBoth(id, table, player);
+  },
+
   close(socket, m, me) {
-    const [id, table] = this.seated(me, m);
-    need(table.host === me.player, "host");
+    const [id, table] = this.hosted(me, m);
+    // Otherwise a host could see the number and leave without paying
+    need(table.phase === "open", "closed");
     this.remove(id);
   },
 };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { SPOT, bet, connect, newId, newTable } from "./players.js";
+import { CHIPS, SPOT, bet, connect, newId, newTable } from "./players.js";
 import { start } from "./start.js";
 
 let server;
@@ -13,13 +13,13 @@ describe("tables", { concurrency: true }, () => {
     const { elapsed, ...table } = p.first;
     assert.ok(elapsed < 1000);
     assert.deepEqual(table, {
-      type: "table", id: p.table, host: p.id, ...SPOT, phase: "open", result: null, last: [],
-      players: [{ player: p.id, chips: 10000, bets: {}, count: 0, won: null }],
+      type: "table", id: p.table, host: p.id, ...CHIPS, low: 1, high: null, ...SPOT, seated: true, phase: "open", result: null, last: [],
+      players: [{ player: p.id, seat: 0, chips: 10000, bets: {}, count: 0, won: null }], owed: {}, claims: {}, asks: [],
     });
-    await p.no("open", SPOT, "playing");
+    await p.no("open", { ...SPOT, ...CHIPS }, "playing");
   });
 
-  test("nobody else receives it, and only the player has the key", async () => {
+  test("only the player has the key", async () => {
     const p = await newTable(server);
     const other = await connect(server, p.place);
     await p.bet({ 17: 10 });
@@ -28,7 +28,6 @@ describe("tables", { concurrency: true }, () => {
     await other.no("close", { table: p.table }, "seat");
     await other.no("sit", { table: p.table, key: newId() }, "seat");
     await other.no("sit", { table: p.table, key: p.key }, "seat"); // someone else's key is no use
-    assert.ok(!other.got.some((m) => m.type === "table"));
     assert.ok(!JSON.stringify(p.first).includes(p.key));
   });
 
@@ -56,8 +55,8 @@ describe("tables", { concurrency: true }, () => {
 
   test("a table needs a real place", async () => {
     const p = await connect(server, newId());
-    for (const bad of [{ position: [1, 2] }, { position: [1, "2", 3] }, { position: [1, 2, 1e9] }, { rotation: null }, { legs: [0, 0, 0] }, { legs: [0, 0, 0, -1] }, { legs: [0, 0, 0, 2] }])
-      await p.no("open", { ...SPOT, ...bad }, "message");
+    for (const bad of [{ position: [1, 2] }, { position: [1, "2", 3] }, { position: [1, 2, 1e9] }, { rotation: null }, { legs: [0, 0, 0] }, { legs: [0, 0, 0, -1] }, { legs: [0, 0, 0, 2] }, { kind: "euro" }, { visible: 1 }, { kind: "gil" }, { kind: "gil", low: 0, high: 5 }, { kind: "gil", low: 10, high: 5 }, { kind: "gil", low: 1, high: 1e9 }])
+      await p.no("open", { ...SPOT, ...CHIPS, ...bad }, "message");
   });
 
   test("moving and closing", async () => {
@@ -67,7 +66,7 @@ describe("tables", { concurrency: true }, () => {
     p.send("close", { table: p.table });
     await p.until("gone", (m) => m.table === p.table);
     await p.no("sit", { table: p.table, key: p.key }, "table");
-    p.send("open", SPOT);
+    p.send("open", { ...SPOT, ...CHIPS });
     await p.until("table", (m) => m.id !== p.table);
   });
 
@@ -77,7 +76,7 @@ describe("tables", { concurrency: true }, () => {
     await p.close();
     const back = await connect(server, p.place, { player: p.id });
     back.send("sit", { table: p.table, key: p.key });
-    assert.deepEqual((await back.until("table")).players[0].bets, { 17: 10 });
+    assert.deepEqual((await back.until("table", (m) => m.seated)).players[0].bets, { 17: 10 });
   });
 
   test("the number is only known once bets are closed", async () => {
@@ -104,12 +103,12 @@ describe("rough treatment", { concurrency: true }, () => {
     p.raw("not json");
     assert.equal((await p.until("no")).reason, "message");
     await p.no("toString", {}, "message");
-    await p.no("hello", { version: 1, player: "Alice" }, "message");
+    await p.no("hello", { version: 2, player: "Alice", watch: true }, "message");
   });
 
   test("old versions are told so", async () => {
     const p = await connect(server, newId(), { hello: false });
-    p.send("hello", { version: 0, player: newId() });
+    p.send("hello", { version: 1, player: newId() });
     await p.until("old");
     assert.equal(await p.closed, 4000);
   });

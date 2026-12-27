@@ -11,10 +11,10 @@ namespace TabletopCasino.Windows;
 public static class RouletteField
 {
     private static readonly uint Felt = Color(0x0c5a3b), Line = Color(0xe8c478), Ivory = Color(0xf6f0de), Red = Color(0xaa121a), Black = Color(0x101013),
-        Chip = ImGui.ColorConvertFloat4ToU32(TableShapes.PlayerColors[0]), Hover = ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.28f)), Winner = Color(0xffd95e);
+        Hover = ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.28f)), Winner = Color(0xffd95e);
 
-    // Returns the bet that was clicked, or null. winner: the number to light up.
-    public static Bet? Draw(float width, IReadOnlyDictionary<string, long> bets, bool open, long chip, int? winner)
+    // Returns the bet that was clicked, or null. stacks: everyone's chips. bets: mine. seat: for my color. winner: the number to light up.
+    public static Bet? Draw(float width, IReadOnlyList<ChipStack> stacks, IReadOnlyDictionary<string, long> bets, bool open, long chip, int seat, int? winner)
     {
         var cloth = RouletteLayout.Printed;
         var scale = width / (cloth.Right - cloth.Left);
@@ -51,23 +51,26 @@ public static class RouletteField
         }
 
         var radius = scale * 0.023f;
-        void Stack(Bet bet, string text, uint color)
+        void Stack(float x, float z, int nth, string text, Vector4 paint)
         {
-            var middle = At(bet.X, bet.Z);
+            var color = ImGui.ColorConvertFloat4ToU32(paint);
+            // Several players on one spot: next to each other, a little overlapping
+            var middle = At(x, z) + new Vector2(nth, -nth) * radius * 0.5f;
             list.AddCircleFilled(middle, radius, color, 24);
             list.AddCircle(middle, radius, Ivory, 24, thick);
             Text(list, middle, radius * (text.Length > 3 ? 0.85f : 1.05f), Ivory, text);
         }
-        foreach (var (name, amount) in bets)
-            if (RouletteBets.All.TryGetValue(name, out var bet))
-                Stack(bet, Short(amount), Chip);
+        foreach (var stack in stacks)
+            Stack(stack.X, stack.Z, stack.Nth, Short(stack.Amount), Paint(stack.Color));
         if (aimed == null)
             return null;
         if (!bets.ContainsKey(aimed.Name))
-            Stack(aimed, Short(chip), ImGui.ColorConvertFloat4ToU32(TableShapes.PlayerColors[0] with { W = 0.55f }));
+            Stack(aimed.X, aimed.Z, 0, Short(chip), Paint(seat) with { W = 0.55f });
         ImGui.SetTooltip($"{aimed.Label}\nPays {aimed.Pays} to 1{(bets.TryGetValue(aimed.Name, out var mine) ? $"\nYour bet: {MainWindow.Money(mine)}" : "")}");
         return clicked ? aimed : null;
     }
+
+    public static Vector4 Paint(int seat) => TableShapes.PlayerColors[seat % TableShapes.PlayerColors.Length];
 
     private static string Short(long amount) => amount switch
     {

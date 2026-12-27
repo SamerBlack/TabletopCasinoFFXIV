@@ -8,13 +8,21 @@ Changing anything here breaks people on older versions. Raise `VERSION` in `src/
 
 | Message | Meaning |
 |---|---|
-| `{type:"hello", version:1, player}` | Must come first |
-| `{type:"open", position:[x,y,z], rotation, legs:[4 numbers]}` | Open a roulette table for play chips. `rotation` points to the players' side. `legs`: how much further down than usual each leg reaches, 0 to 1. One table per player |
+| `{type:"hello", version:2, player, watch}` | Must come first. `watch`: wants other people's tables. To change it, reconnect |
+| `{type:"open", kind, low, high, visible, position:[x,y,z], rotation, legs:[4 numbers]}` | Open a roulette table. `kind`: `gil`, where the host is the bank, or `chips` for practice, where the host plays too. `low`: the lowest bet, and `high`: the most one player may bet per round; left out for chips. `visible`: people who don't sit there can watch. `rotation` points to the players' side. `legs`: how much further down than usual each leg reaches, 0 to 1 |
 | `{type:"sit", table, key}` | Take your seat again after reconnecting |
-| `{type:"move", table, position, rotation, legs}` | Put your own table somewhere else, while bets are open |
+| `{type:"join", table}` | Ask the host for a seat |
+| `{type:"answer", table, player, accept}` | Host only: answer such a request |
+| `{type:"leave", table}` | Give up your seat. Not the host |
+| `{type:"remove", table, player}` | Host only: take away someone's seat |
+| `{type:"move", table, position, rotation, legs}` | Host only |
 | `{type:"bet", table, count, bets:{name:amount}}` | All your bets for this round, instead of the ones before. `count` is any whole number and comes back in the table, so you know which bets it has |
 | `{type:"spin", table}` | Host only |
+| `{type:"paid", table, player, amount}` | This much of the total between the host and `player` was paid. Sent by either of the two; `player` is never the host |
+| `{type:"confirm", table, player, amount, yes}` | Answer the other one's `paid`, or take back your own with `yes:false`. `amount` must be the same |
 | `{type:"close", table}` | Host only |
+
+`leave`, `remove`, `move`, `spin` and `close` only work while the phase is `open`.
 
 The text `ping` is answered with `pong`.
 
@@ -25,23 +33,36 @@ Names of bets: one to six numbers from low to high with `-` between them (`17`, 
 | Message | Meaning |
 |---|---|
 | `{type:"old"}` | The add-on needs an update. The connection closes |
-| `{type:"welcome"}` | |
+| `{type:"welcome"}` | With `watch`, a `table` for each one here follows |
 | `{type:"seat", table, key}` | You sit at this table. Keep the key secret |
-| `{type:"table", id, host, position, rotation, legs, phase, elapsed, result, last, players}` | A table as it is now, sent after every change. Only to those who sit there |
+| `{type:"left", table}` | You no longer do: you left, or the host removed you |
+| `{type:"asked", table}` | The host has your request |
+| `{type:"unanswered", table}` | 60 seconds without a yes. It is never said why |
+| `{type:"table", ...}` | A table as it is now, sent after every change. See below |
 | `{type:"gone", table}` | It was closed |
 | `{type:"no", about, reason}` | Your message of type `about` was refused |
 
-`phase`, and `elapsed`, the milliseconds since it began:
+### A table
+
+`id`, `host`, `kind`, `low`, `high`, `visible`, `position`, `rotation`, `legs`, `seated` (you are the host or a player), and:
+
+- `phase`, and `elapsed`, the milliseconds since it began:
 
 | Phase | Lasts | |
 |---|---|---|
 | `open` | until the host presses Spin | Bets are taken |
 | `closing` | 5 seconds | Bets are still taken |
 | `rolling` | 8 seconds | `result` is the number, drawn when this phase began. In every other phase it is null |
-| `paying` | 4 seconds | The number is in `last`, and the chips have been paid |
+| `paying` | 4 seconds | The number is in `last`, and the round has been paid |
 
-`last`: up to 10 numbers, newest first. `players`: `{player, chips, bets, count, won}`. `chips` counts those on the table too, until the round is paid. `won` is null except while paying: `{back, bets:[names]}`, what came back including the winning bets themselves, and which bets won.
+- `last`: up to 10 numbers, newest first.
+- `players`: `{player, seat, bets, won, chips, count}`. `seat`: 0 to 7, for the color. `won` is null except while paying: `{back, bets:[names]}`, what came back including the winning bets themselves, and which bets won. `chips` and `count` are only filled in for yourself. `chips` counts those on the table too, until the round is paid.
+- `owed`: by player, what the host owes them. Less than 0: they owe the host. The host gets all of them, a player only their own, and others none.
+- `claims`: by player, a `paid` that waits for an answer: `{by, amount}`. To the same people.
+- `asks`: players who want a seat. Only to the host.
 
-Reasons for `no`: `message` (not understood), `hello`, `table` (it doesn't exist), `seat` (you don't sit there), `host` (only the host can), `playing` (you already have a table), `full`, `closed` (no more bets now), `chips` (more than you have).
+If you don't sit there and `visible` is false, `phase`, `last` and `players` are always as if nothing had happened yet.
 
-A connection is closed when it sends more than 10 messages in a second (4008) or one that is too long (4009). A table closes when its host has been away for 5 minutes.
+Reasons for `no`: `message` (not understood), `hello`, `table` (it doesn't exist), `seat` (you, or that player, don't sit there), `host` (only the host can, or only others can), `playing` (you already have a seat or table here), `full`, `slow` (more than 5 requests in a minute), `closed` (not in this phase), `chips` (more than you have), `limits`, `amount` (not what is owed or was claimed), `claim` (answer the other one's first), `ask` (that request is over).
+
+A connection is closed when it sends more than 10 messages in a second (4008) or one that is too long (4009). A player who has been away for 5 minutes loses the seat, but not the total: it is there again when they come back to the same table. A table closes when its host has been away for 5 minutes. A round that has started is finished first.

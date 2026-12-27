@@ -655,13 +655,13 @@ public sealed unsafe class TableRenderer : IDisposable
                 DrawPart(leg, TableShapes.LongLeg(placed.Legs[i]) * Place(placed, TableShapes.Legs[i]), tint, 0.02f);
             context->OMSetDepthStencilState(seeThrough, 0);
             DrawPart(shadow, Matrix4x4.CreateScale(0.47f, 1, 0.47f) * Place(placed, middle + new Vector3(0, 0.002f, 0)), tint, 0.02f);
-            foreach (var stack in placed.Chips ?? [])
+            foreach (var stack in (placed.Chips ?? []).Where(s => s.Below == 0))
                 DrawPart(shadow, Matrix4x4.CreateScale(0.034f, 1, 0.034f) * Place(placed, new Vector3(stack.X, RouletteLayout.TopY + 0.002f, stack.Z)), tint, 0.02f);
             context->OMSetDepthStencilState(solid, 0);
             DrawPart(bowl, Place(placed, middle), tint, 0.02f);
             DrawPart(rotor, Matrix4x4.CreateRotationY(-(placed.Ball?.Rotor ?? 0)) * Place(placed, middle), tint, 0.02f);
             foreach (var stack in placed.Chips ?? [])
-                for (var i = 0; i < stack.Count; i++)
+                for (var i = stack.Below; i < stack.Below + stack.Count; i++)
                 {
                     // Nobody stacks chips perfectly
                     var (askewX, askewZ) = MathF.SinCos(i * 2.4f + stack.X * 90);

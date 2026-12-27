@@ -15,16 +15,21 @@ public sealed class Seat
     public string Key { get; set; } = "";
 }
 
-// This player's roulette table, as told by the server, and the bets they are placing. What is won is never worked out here: the server is the referee.
+// A request for a seat at someone's table
+public sealed record Asking(string Table, double Until);
+
+// The tables here as told by the server, the one this player sits at, and the bets they are placing. What is won is never worked out here: the server is the referee.
 public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = null) : IDisposable
 {
     public const double ClosingTime = 5; // seconds, for the countdown
+    public const double AskTime = 60;
+    public const long MostAtOnce = 999_999_999; // for one payment, as much as a character can carry
     private const double SendEvery = 0.15; // the server takes 10 messages a second
 
     private static readonly Dictionary<string, long> NoBets = [];
 
     private ServerLink? link;
-    private (string Server, string Place, string Player)? connection;
+    private (string Server, string Place, string Player, bool Watch)? connection;
     private bool upToDate, unsent;
     private double sentAt;
     private long count; // of the newest bets that were sent
@@ -40,6 +45,10 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     // The number that came up last, and what this player won (more than 0) or lost with it
     public (int Number, long Net)? Outcome { get; private set; }
 
+    // Tables here where this player doesn't sit, by their id
+    public Dictionary<string, RouletteGame> Others { get; } = [];
+    public Asking? Asking { get; private set; }
+
     private RouletteGame? game;
     public RouletteGame? Game => Elsewhere ? null : game;
 
@@ -48,27 +57,31 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     // Buttons only work while this is true
     public bool Ready => State == LinkState.Online && upToDate && Seat != null && Game != null;
     public bool CanOpen => State == LinkState.Online && (Seat == null || Elsewhere);
-    public bool CanBet => Ready && Game!.Phase is Phase.Open or Phase.Closing;
-    public bool CanSpin => Ready && Game!.Phase == Phase.Open;
+    public bool CanBet => Ready && Me != null && Game!.Phase is Phase.Open or Phase.Closing;
+    public bool CanSpin => BetweenRounds && IsHost;
+
+    public bool IsHost => Game != null && Game.Host == Seat?.Player;
+    public bool Betting => Me != null; // the bank of a gil table doesn't
+    public bool BetweenRounds => Ready && Game!.Phase == Phase.Open;
 
     public PlayerAtTable? Me => Game?.Players.FirstOrDefault(p => p.Player == Seat?.Player);
     public IReadOnlyDictionary<string, long> Bets => history.Count > 0 ? history[^1] : NoBets;
     public long OnTable => Bets.Values.Sum();
-    // Chips that aren't on the table. While they are being paid, Chips no longer counts the bets.
-    public long Free => Me is not { } me ? 0 : Game!.Phase == Phase.Paying ? me.Chips : me.Chips - OnTable;
+    // What can still be bet. While chips are being paid, Chips no longer counts the bets.
+    public long Free => Me is not { } me ? 0 : Game!.Gil ? Game.High - OnTable : Game!.Phase == Phase.Paying ? me.Chips : me.Chips - OnTable;
     public bool CanUndo => CanBet && history.Count > 1;
     public bool CanRepeat => CanBet && before.Count > 0 && before.Values.Sum() <= Free;
 
     public event Action? SeatChanged;
 
     // Does nothing when already connected this way
-    public void Connect(string server, string place, string player)
+    public void Connect(string server, string place, string player, bool watch = true)
     {
-        if (connection == (server, place, player))
+        if (connection == (server, place, player, watch))
             return;
         Disconnect();
-        connection = (server, place, player);
-        link = new ServerLink(server, place, player, firstRetry);
+        connection = (server, place, player, watch);
+        link = new ServerLink(server, place, player, watch, firstRetry);
     }
 
     public void Disconnect()
@@ -76,7 +89,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
         link?.Dispose();
         link = null;
         connection = null;
-        upToDate = false;
+        Lost();
     }
 
     public void Dispose() => link?.Dispose();
@@ -87,7 +100,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
         while (link is { } current && current.Messages.TryDequeue(out var message))
         {
             if (message == null)
-                upToDate = false;
+                Lost();
             else
                 Handle(message);
         }
@@ -97,12 +110,13 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
 
     // What the player does
 
-    public void Open(Spot spot)
+    // low and high are only for gil
+    public void Open(Spot spot, bool gil = false, long low = 1, long high = 1, bool visible = true)
     {
         if (!CanOpen)
             return;
         Notice = null;
-        link!.Send(new { type = "open", position = Numbers(spot.Position), rotation = spot.Rotation, legs = Numbers(spot.Legs) });
+        link!.Send(new { type = "open", kind = gil ? "gil" : "chips", low, high, visible, position = Numbers(spot.Position), rotation = spot.Rotation, legs = Numbers(spot.Legs) });
     }
 
     public void Move(Spot spot)
@@ -111,9 +125,35 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
             link!.Send(new { type = "move", table = game!.Id, position = Numbers(spot.Position), rotation = spot.Rotation, legs = Numbers(spot.Legs) });
     }
 
+    public void Join(string table)
+    {
+        if (!CanOpen || Asking != null || !Others.ContainsKey(table))
+            return;
+        Notice = null;
+        link!.Send(new { type = "join", table });
+        Asking = new Asking(table, Now + AskTime); // the answer replaces it
+    }
+
+    public void Answer(string player, bool accept) => Tell(IsHost, new { type = "answer", table = game?.Id, player, accept });
+    public void Remove(string player) => Tell(IsHost && BetweenRounds, new { type = "remove", table = game?.Id, player });
+    public void Leave() => Tell(!IsHost && BetweenRounds, new { type = "leave", table = game?.Id });
+
+    // This much of the total between the host and this player was paid
+    public void Paid(string player, long amount) => Tell(true, new { type = "paid", table = game?.Id, player, amount });
+    // Answers the other one's Paid, or takes back an own one with no
+    public void Confirm(string player, long amount, bool yes) => Tell(true, new { type = "confirm", table = game?.Id, player, amount, yes });
+
+    private void Tell(bool allowed, object message)
+    {
+        if (Ready && allowed)
+            link!.Send(message);
+    }
+
     // Without a connection it is only forgotten here. The server closes it by itself after a while.
     public void Close()
     {
+        if (Ready && !CanSpin)
+            return;
         if (Ready)
             link!.Send(new { type = "close", table = game!.Id });
         else
@@ -131,7 +171,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
 
     public void Place(string bet, long chips)
     {
-        if (!CanBet || chips <= 0 || chips > Free)
+        if (!CanBet || chips <= 0 || chips < Game!.Low || chips > Free)
             return;
         Change(new Dictionary<string, long>(Bets) { [bet] = Bets.GetValueOrDefault(bet) + chips });
     }
@@ -178,6 +218,13 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
 
     // What the server says
 
+    private void Lost()
+    {
+        upToDate = false;
+        Asking = null;
+        Others.Clear();
+    }
+
     private void Handle(ServerMessage m)
     {
         switch (m.Type)
@@ -187,14 +234,32 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
                 break;
             case "seat" when m is { Table: not null, Key: not null }:
                 LeaveSeat();
+                Asking = null;
+                Others.Remove(m.Table);
                 Seat = new Seat { Player = connection!.Value.Player, Place = connection.Value.Place, Table = m.Table, Key = m.Key };
                 SeatChanged?.Invoke();
                 break;
-            case "table" when m.Id != null && m.Id == Seat?.Table:
-                Show(m);
+            case "table" when m is { Id: not null, Seated: true }:
+                if (m.Id == Seat?.Table)
+                    Show(m);
                 break;
-            case "gone" when m.Table == Seat?.Table:
+            // Not one's own: that comes again as soon as this player has sat down
+            case "table" when m.Id != null && (m.Id != Seat?.Table || Elsewhere):
+                if (RouletteGame.From(m, Others.GetValueOrDefault(m.Id), Now) is { } other)
+                    Others[m.Id] = other;
+                break;
+            case "left" when m.Table == Seat?.Table:
                 LeaveSeat();
+                Notice = "You no longer sit at that table.";
+                break;
+            case "gone" when m.Table != null:
+                Others.Remove(m.Table);
+                if (m.Table == Seat?.Table)
+                    LeaveSeat();
+                break;
+            case "unanswered" when m.Table == Asking?.Table:
+                Asking = null;
+                Notice = "No answer from the host.";
                 break;
             case "no":
                 Refused(m);
@@ -209,7 +274,16 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
         var first = !upToDate;
         (game, upToDate) = (shown, true);
         if (Me is not { } me)
+        {
+            // The bank wins what the players lose
+            Outcome = shown.Phase switch
+            {
+                Phase.Paying when shown.Last.Count > 0 => (shown.Last[0], shown.Players.Sum(p => p.Bets.Values.Sum() - (p.Won?.Back ?? 0))),
+                Phase.Rolling => null,
+                _ => Outcome,
+            };
             return;
+        }
         if (first)
             count = Math.Max(count, me.Count);
         if (shown.Phase is Phase.Rolling or Phase.Paying)
@@ -247,10 +321,26 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
                 if (Me is { } me)
                     TakeBets(me);
                 break;
+            case "join":
+                Asking = null;
+                Notice = m.Reason switch
+                {
+                    "full" => "All seats at that table are taken.",
+                    "playing" => "Your last seat is still kept for you. It is free again 5 minutes after you left it.",
+                    "slow" => "That's a lot of requests. Wait a minute and try again.",
+                    _ => "That table is closed.",
+                };
+                break;
+            case "answer" when m.Reason == "full":
+                Notice = "All seats are taken.";
+                break;
+            case "paid" or "confirm":
+                Notice = "The other one was faster. Look at the total again.";
+                break;
             case "open":
                 Notice = m.Reason switch
                 {
-                    "playing" => "Your last table is still open. It closes 5 minutes after you left it.",
+                    "playing" => "Your last seat or table is still kept for you. It is free again 5 minutes after you left it.",
                     "full" => "There are too many tables here.",
                     _ => "The table couldn't be opened.",
                 };

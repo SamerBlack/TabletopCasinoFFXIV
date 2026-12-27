@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
@@ -26,7 +29,16 @@ public sealed class Plugin : IDalamudPlugin
     public Configuration Configuration { get; }
     public WorldTables World { get; } = new();
     public RouletteTable Table { get; }
-    private readonly ShownTable shown = new();
+    // Pretend people, only on the practice server
+    public List<PracticeGuest> Guests { get; } = [];
+
+    private const float TablesReach = 60; // yalms
+    private const int MostTables = 6; // of others, drawn at once
+
+    private readonly Dictionary<string, ShownTable> shown = []; // by the table's id
+    private readonly HashSet<string> asked = []; // whose requests opened the window already
+    private RouletteGame? noted; // the newest state that the unpaid list knows
+    private string? place;
 
     private readonly WindowSystem windows = new("TabletopCasino");
     private readonly MainWindow mainWindow;
@@ -58,26 +70,107 @@ public sealed class Plugin : IDalamudPlugin
     private void OnUpdate(IFramework framework)
     {
         // Only connected while there is something to do
-        if (Surroundings.Allowed && ObjectTable.LocalPlayer is { } me && (mainWindow.IsOpen || Table.Seat != null))
-            Table.Connect(ServerAddress.ThisPc, Surroundings.Place(me), Surroundings.IdOf(me));
+        var show = Configuration.ShowTables || mainWindow.IsOpen || Table.Asking != null;
+        if (Surroundings.Allowed && ObjectTable.LocalPlayer is { } me && (show || Table.Seat != null))
+        {
+            Surroundings.Look();
+            var here = Surroundings.Place(me);
+            if (here != place)
+                RemoveGuests();
+            place = here;
+            Table.Connect(ServerAddress.Current, here, Surroundings.IdOf(me), show);
+            foreach (var guest in Guests)
+                guest.Update(ServerAddress.Current, here);
+            foreach (var guest in Guests.Where(g => g.Done).ToList())
+            {
+                guest.Dispose();
+                Guests.Remove(guest);
+            }
+        }
         else
+        {
             Table.Disconnect();
+            RemoveGuests();
+        }
         Table.Update();
-        shown.Update(Table.Game, Table.Seat?.Player ?? "", Table.Bets);
+        NoteUnpaid();
+        OpenForRequests();
+        ShowTables();
+    }
+
+    private void NoteUnpaid()
+    {
+        if (Table.Game is not { } game || Table.Seat is not { } seat || ReferenceEquals(game, noted))
+            return;
+        noted = game;
+        if (UnpaidList.Update(Configuration.Unpaid, game, seat.Player, NameOf, DateTime.Now))
+            Configuration.Save();
+    }
+
+    private void OpenForRequests()
+    {
+        var requests = Requests.ToList();
+        asked.IntersectWith(requests);
+        foreach (var player in requests)
+            if (asked.Add(player))
+                mainWindow.IsOpen = true;
+    }
+
+    private void ShowTables()
+    {
+        var tables = new Dictionary<string, RouletteGame>();
+        if (Configuration.ShowTables)
+            foreach (var other in Nearby.Where(t => t.Visible).Take(MostTables))
+                tables[other.Id] = other;
+        if (Table.Game is { } mine)
+            tables[mine.Id] = mine;
+        foreach (var id in tables.Keys)
+            shown.TryAdd(id, new ShownTable());
         World.Tables.Clear();
-        if (shown.Now is { } table)
-            World.Tables.Add(table);
+        foreach (var (id, table) in shown.ToList())
+        {
+            table.Update(tables.GetValueOrDefault(id), Table.Game?.Id == id ? Table.Seat?.Player ?? "" : "", Table.Bets);
+            if (table.Now is { } placed)
+                World.Tables.Add(placed);
+            else
+                shown.Remove(id);
+        }
+    }
+
+    // Other people's tables, the nearest first
+    public IEnumerable<RouletteGame> Nearby => ObjectTable.LocalPlayer is not { } me ? [] :
+        Table.Others.Values.Where(t => Vector3.Distance(t.Position, me.Position) < TablesReach).OrderBy(t => Vector3.Distance(t.Position, me.Position));
+
+    // Who asks for a seat at my table. Someone who isn't really here is left out: they may pretend to be somebody else.
+    public IEnumerable<string> Requests => Table.Game?.Asks.Where(IsHere) ?? [];
+
+    public bool IsHere(string id) => Surroundings.InSight(id) || Guests.Any(g => g.Id == id);
+    public string? NameOf(string id) => Guests.FirstOrDefault(g => g.Id == id)?.Name ?? Surroundings.NameOf(id);
+
+    private void RemoveGuests()
+    {
+        Guests.ForEach(g => g.Dispose());
+        Guests.Clear();
     }
 
     private void DrawWindows()
     {
-        if (!GameGui.GameUiHidden)
-            windows.Draw();
+        if (GameGui.GameUiHidden)
+            return;
+        if (Configuration.ShowSigns && WorldTables.Allowed)
+            TableSigns.Draw(shown.Values, NameOf);
+        windows.Draw();
     }
 
-    private void OnTerritoryChanged(uint territory) => shown.Clear();
+    private void OnTerritoryChanged(uint territory) => ForgetPlace();
 
-    private void OnLogout(int type, int code) => shown.Clear();
+    private void OnLogout(int type, int code) => ForgetPlace();
+
+    private void ForgetPlace()
+    {
+        shown.Clear();
+        Surroundings.Forget();
+    }
 
     // Undo everything the constructor did, or it keeps running after the add-on is switched off
     public void Dispose()
@@ -88,6 +181,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi -= mainWindow.Toggle;
         PluginInterface.UiBuilder.Draw -= DrawWindows;
         PluginInterface.UiBuilder.Draw -= World.Draw;
+        RemoveGuests();
         Table.Dispose();
         CommandManager.RemoveHandler(CommandName);
         windows.RemoveAllWindows();

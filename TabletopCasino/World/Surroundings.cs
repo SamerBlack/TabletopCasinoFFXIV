@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.SubKinds;
@@ -12,7 +13,12 @@ namespace TabletopCasino.World;
 // Where the player is, read from the game. Adapted from Tabletop Chess.
 public static class Surroundings
 {
+    private const double LookEvery = 0.5; // seconds
+
     private static readonly Dictionary<string, string> Ids = [];
+    private static readonly Dictionary<string, string> Names = []; // by id, of everyone seen since the last change of zone
+    private static readonly HashSet<string> Here = [];
+    private static double lookedAt;
 
     // The plugin does nothing at all in PvP, or in a recording of a duty, where nobody is really there
     public static bool Allowed =>
@@ -29,6 +35,30 @@ public static class Surroundings
         if (Ids.Count > 2000)
             Ids.Clear();
         return Ids[$"{name}@{world}"] = Scramble.Player(name, world);
+    }
+
+    // Who is in sight. Call every frame.
+    public static void Look()
+    {
+        if (RouletteTable.Now - lookedAt < LookEvery)
+            return;
+        lookedAt = RouletteTable.Now;
+        Here.Clear();
+        foreach (var player in Plugin.ObjectTable.OfType<IPlayerCharacter>())
+        {
+            var id = IdOf(player);
+            Here.Add(id);
+            Names[id] = player.Name.TextValue;
+        }
+    }
+
+    public static bool InSight(string id) => Here.Contains(id);
+    public static string? NameOf(string id) => Names.GetValueOrDefault(id);
+
+    public static void Forget()
+    {
+        Here.Clear();
+        Names.Clear();
     }
 
     // Two players get the same answer exactly when they can see each other. In duties only the own party does.

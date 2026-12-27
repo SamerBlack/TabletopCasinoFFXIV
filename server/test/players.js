@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 
 export const newId = () => randomBytes(16).toString("base64url");
+export const CHIPS = { kind: "chips", visible: true };
+export const GIL = { kind: "gil", low: 100, high: 10000, visible: true };
 export const SPOT = { position: [1.5, 0, -20.25], rotation: 0.5, legs: [0, 0.1, 0, 0.2] };
 
 // A connected add-on. until() gives the next message that fits and drops the ones before it.
@@ -45,16 +47,28 @@ export async function connect(server, place, options = {}) {
     close: () => { socket.close(); return closed; },
   };
   if (options.hello !== false) {
-    me.send("hello", { version: 1, player: me.id });
+    me.send("hello", { version: 2, player: me.id, watch: options.watch ?? true });
     await me.until("welcome");
   }
   return me;
 }
 
+// Everything that arrives up to now: the server answers in order
+export async function rest(p) {
+  p.raw("ping");
+  const seen = [];
+  for (;;) {
+    if (!p.got.length) { await wait(5); continue; }
+    const m = p.got.shift();
+    if (m.type === "pong") return seen;
+    seen.push(m);
+  }
+}
+
 // Someone with a table of their own. bet() waits until the server has the bets.
-export async function newTable(server, place = newId()) {
+export async function newTable(server, place = newId(), rules = CHIPS) {
   const p = await connect(server, place);
-  p.send("open", SPOT);
+  p.send("open", { ...SPOT, ...rules });
   const seat = await p.until("seat");
   p.first = await p.until("table");
   return Object.assign(p, { place, table: seat.table, key: seat.key, bet: bet(p, seat.table) });
@@ -65,6 +79,27 @@ export const bet = (p, table) => {
   return async (bets) => {
     await p.pace();
     p.send("bet", { table, count: ++count, bets });
-    return p.until("table", (m) => m.players[0].count === count);
+    return p.until("table", (m) => m.players.find((who) => who.player === p.id)?.count === count);
   };
 };
+
+// A gil table with its host and one player per name
+export async function newGilTable(server, players = 1, rules = GIL) {
+  const host = await newTable(server, newId(), rules);
+  const guests = [];
+  for (let i = 0; i < players; i++) {
+    const p = await connect(server, host.place);
+    guests.push(await join(host, p));
+  }
+  return [host, ...guests];
+}
+
+export async function join(host, p) {
+  p.send("join", { table: host.table });
+  await host.until("table", (m) => m.asks.includes(p.id));
+  host.send("answer", { table: host.table, player: p.id, accept: true });
+  const { key } = await p.until("seat");
+  await p.until("table", (m) => m.seated);
+  await host.until("table", (m) => m.players.some((who) => who.player === p.id));
+  return Object.assign(p, { place: host.place, table: host.table, key, bet: bet(p, host.table) });
+}
