@@ -12,11 +12,11 @@ namespace TabletopCasino.Windows;
 // The table in the window: the 3D one from above, or a flat field while there is no picture of it. The measures are those of the 3D table.
 public static class RouletteField
 {
-    private static readonly uint Felt = ImGui.ColorConvertFloat4ToU32(TableLook.Classic.Cloth), Velvet = ImGui.ColorConvertFloat4ToU32(TableLook.HighRoller.Cloth), Line = Color(0xe8c478), Ivory = Color(0xf6f0de), Red = Color(0xaa121a), Black = Color(0x101013),
+    internal static readonly uint Felt = ImGui.ColorConvertFloat4ToU32(TableLook.Classic.Cloth), Velvet = ImGui.ColorConvertFloat4ToU32(TableLook.HighRoller.Cloth), Line = Color(0xe8c478), Ivory = Color(0xf6f0de), Red = Color(0xaa121a), Black = Color(0x101013),
         Hover = ImGui.ColorConvertFloat4ToU32(new Vector4(1, 1, 1, 0.28f)), Winner = Color(0xffd95e),
         White = Color(0xffffff), FaintLine = ImGui.ColorConvertFloat4ToU32(TableShapes.Rgb(0xe8c478) with { W = 0.45f });
 
-    private static float Round => 8 * ImGuiHelpers.GlobalScale;
+    internal static float Round => 8 * ImGuiHelpers.GlobalScale;
 
     // Golden light on a field
     private static void Glow(ImDrawListPtr list, Vector2 from, Vector2 to, float strength, float thick)
@@ -29,7 +29,7 @@ public static class RouletteField
     }
 
     // What a bet is worth, on a small dark plate with the player's color at its left. nth: below the plates of others on the same spot.
-    private static void Label(ImDrawListPtr list, Vector2 top, float height, int nth, string text, Vector4 owner)
+    internal static void Label(ImDrawListPtr list, Vector2 top, float height, int nth, string text, Vector4 owner)
     {
         var wide = ImGui.CalcTextSize(text).X * (height / ImGui.GetFontSize());
         var half = new Vector2(wide / 2 + height * 0.42f, height * 0.56f);
@@ -41,7 +41,7 @@ public static class RouletteField
     }
 
     // A small picture of a chip. scale: pixels per yalm
-    private static void Sprite(ImDrawListPtr list, ImTextureID chips, Vector2 middle, float scale, int value, float opacity)
+    internal static void Sprite(ImDrawListPtr list, ImTextureID chips, Vector2 middle, float scale, int value, float opacity)
     {
         var (from, to) = TopView.ChipAt(value);
         var half = TopView.Cell * scale / 2;
@@ -167,7 +167,7 @@ public static class RouletteField
     }
 
     // One chip as seen from above. value: which of Pile.Values
-    private static void Chip(ImDrawListPtr list, Vector2 middle, float radius, int value, string text, float opacity)
+    internal static void Chip(ImDrawListPtr list, Vector2 middle, float radius, int value, string text, float opacity)
     {
         if (value >= Pile.FirstPlaque)
         {
@@ -251,11 +251,11 @@ public static class RouletteField
         return clicked;
     }
 
-    private static void Text(ImDrawListPtr list, Vector2 middle, float height, uint color, string text)
+    internal static void Text(ImDrawListPtr list, Vector2 middle, float height, uint color, string text)
     {
         var size = ImGui.CalcTextSize(text) * (height / ImGui.GetFontSize());
         list.AddText(ImGui.GetFont(), height, middle - size / 2, color, text);
     }
 
-    private static uint Color(int rgb) => ImGui.ColorConvertFloat4ToU32(TableShapes.Rgb(rgb));
+    internal static uint Color(int rgb) => ImGui.ColorConvertFloat4ToU32(TableShapes.Rgb(rgb));
 }

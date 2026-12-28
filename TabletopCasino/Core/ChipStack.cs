@@ -17,8 +17,10 @@ public readonly record struct ChipStack(float X, float Z, int[] Chips, int Color
     public int Top => Math.Max(0, Array.FindIndex(Chips, count => count > 0));
 
     // What lies on a table. mine: this player's newest bets, which may not have reached the server yet. most: how high a tower is drawn.
-    public static List<ChipStack> Of(RouletteGame game, string me, IReadOnlyDictionary<string, int[]> mine, int most = Highest)
+    public static List<ChipStack> Of(CasinoGame game, string me, IReadOnlyDictionary<string, int[]> mine, int most = Highest)
     {
+        if (game.Blackjack)
+            return AtBlackjack(game, me, mine, most);
         var stacks = new List<ChipStack>();
         var spots = game.Players.SelectMany(player => (player.Player == me ? mine : player.Bets)
                 // Once the number is known the losing chips are taken away
@@ -40,6 +42,41 @@ public readonly record struct ChipStack(float X, float Z, int[] Chips, int Color
         return stacks;
     }
 
+    // In front of each player, one stack per hand. What they win lies next to it.
+    private static List<ChipStack> AtBlackjack(CasinoGame game, string me, IReadOnlyDictionary<string, int[]> mine, int most)
+    {
+        var stacks = new List<ChipStack>();
+        void Add(PlayerAtTable player, int hand, int hands, int[] chips, long amount, bool won = false)
+        {
+            var at = BlackjackLayout.Bet(player.Seat, hand, hands, won);
+            stacks.Add(new ChipStack(at.X, at.Y, AtMost(chips, Math.Min(most, MostOnTable / 20)), player.Seat, amount));
+        }
+        foreach (var player in game.Players)
+        {
+            if (player.Hands is not { Count: > 0 } hands)
+            {
+                if (game.Phase is Phase.Open or Phase.Closing && (player.Player == me ? mine : player.Bets).GetValueOrDefault(BlackjackLayout.Spot) is { } bet)
+                    Add(player, 0, 1, bet, Pile.Amount(bet));
+                continue;
+            }
+            foreach (var (i, hand) in hands.Index())
+            {
+                var amount = Pile.Amount(hand.Bet);
+                if (hand.Result is "lose" or "bust")
+                    continue;
+                Add(player, i, hands.Count, hand.Bet, amount);
+                if (hand.Result is "win")
+                    Add(player, i, hands.Count, hand.Bet, amount, true);
+                if (hand.Result is "blackjack")
+                {
+                    int[] more = [.. hand.Bet.Select(count => count * 3 / 2)];
+                    Add(player, i, hands.Count, Pile.Add(more, Pile.Of(amount * 3 / 2 - Pile.Amount(more))), amount * 3 / 2, true);
+                }
+            }
+        }
+        return stacks;
+    }
+
     // The large ones at the bottom are kept
     private static int[] AtMost(int[] chips, int most)
     {
@@ -52,5 +89,5 @@ public readonly record struct ChipStack(float X, float Z, int[] Chips, int Color
     }
 
     // The chips to choose from at a table
-    public static IReadOnlyList<long> Values(RouletteGame game) => [.. RouletteGame.Lows(game.HighRoller).Where(v => v >= game.Low && v <= game.High)];
+    public static IReadOnlyList<long> Values(CasinoGame game) => [.. CasinoGame.Lows(game.HighRoller).Where(v => v >= game.Low && v <= game.High)];
 }

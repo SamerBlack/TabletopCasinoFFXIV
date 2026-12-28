@@ -7,18 +7,24 @@ using static TerraFX.Interop.Windows.Windows;
 
 namespace TabletopCasino.World;
 
-// The picture that is printed on the cloth and the wheel, see PrintPlan.
 // 4 bytes per pixel: red, green, blue, opacity, with the colours already multiplied by the opacity.
-public static class TablePicture
+public sealed class Picture(int width, int height)
+{
+    public readonly int Width = width, Height = height;
+    public readonly byte[] Rgba = new byte[width * height * 4];
+}
+
+// The picture that is printed on the cloth and the wheel, see PrintPlan. BlackjackPicture has the one for blackjack.
+public static partial class TablePicture
 {
     private const int DefaultCharset = 1, SystemFont = 13; // from wingdi.h
     private const float Line = 5;
 
     private static readonly Vector3 Ivory = new(246, 240, 222), Gold = new(232, 196, 120), Red = new(170, 18, 26), Black = new(16, 16, 19);
 
-    public static byte[] Make(bool highRoller)
+    public static Picture Make(bool highRoller)
     {
-        var pixels = new byte[PrintPlan.Width * PrintPlan.Height * 4];
+        var pixels = new Picture(PrintPlan.Width, PrintPlan.Height);
         var letters = highRoller ? Gold : Ivory;
         foreach (var field in RouletteLayout.Fields)
         {
@@ -73,7 +79,7 @@ public static class TablePicture
     }
 
     // Words between two lines that end in diamonds
-    private static void Banner(byte[] pixels, string words)
+    private static void Banner(Picture pixels, string words)
     {
         var (left, top, right, bottom) = PrintPlan.BannerPixels;
         var (x, y) = ((left + right) / 2, (top + bottom) / 2);
@@ -89,7 +95,7 @@ public static class TablePicture
     }
 
     // The face of a chip: inlays at the edge with a card suit between them, then gold rings and pearls around the value
-    private static void Chip(byte[] pixels, int x, int y, int value, string text)
+    private static void Chip(Picture pixels, int x, int y, int value, string text)
     {
         const float radius = PrintPlan.ChipSize / 2f;
         var (all, gold) = (new Vector2(radius - 8), value == TableShapes.GoldChip);
@@ -122,7 +128,7 @@ public static class TablePicture
     }
 
     // The face of a plaque: rays from a dark oval with the value, in a double gold line with round corners
-    private static void Plaque(byte[] pixels, int value, string text)
+    private static void Plaque(Picture pixels, int value, string text)
     {
         var (left, top) = PrintPlan.PlaquePixels(value);
         var half = new Vector2(PrintPlan.PlaqueWide, PrintPlan.PlaqueHigh) / 2;
@@ -174,7 +180,7 @@ public static class TablePicture
         return steep < 1e-6f ? -half.Y : near * (near - 1) / steep;
     }
 
-    private static void Paint(byte[] pixels, int x, int y, Vector2 half, Func<Vector2, float> distance, Vector3 color)
+    private static void Paint(Picture pixels, int x, int y, Vector2 half, Func<Vector2, float> distance, Vector3 color)
     {
         var (wide, high) = ((int)half.X + 8, (int)half.Y + 8);
         for (var row = -high; row <= high; row++)
@@ -183,18 +189,19 @@ public static class TablePicture
                     Blend(pixels, x + column, y + row, color, covered);
     }
 
-    private static void Blend(byte[] pixels, int x, int y, Vector3 color, float opacity)
+    private static void Blend(Picture pixels, int x, int y, Vector3 color, float opacity)
     {
-        var i = (y * PrintPlan.Width + x) * 4;
+        var i = (y * pixels.Width + x) * 4;
         var under = 1 - opacity;
-        pixels[i] = (byte)(color.X * opacity + pixels[i] * under);
-        pixels[i + 1] = (byte)(color.Y * opacity + pixels[i + 1] * under);
-        pixels[i + 2] = (byte)(color.Z * opacity + pixels[i + 2] * under);
-        pixels[i + 3] = (byte)(255 * opacity + pixels[i + 3] * under);
+        var ink = pixels.Rgba;
+        ink[i] = (byte)(color.X * opacity + ink[i] * under);
+        ink[i + 1] = (byte)(color.Y * opacity + ink[i + 1] * under);
+        ink[i + 2] = (byte)(color.Z * opacity + ink[i + 2] * under);
+        ink[i + 3] = (byte)(255 * opacity + ink[i + 3] * under);
     }
 
     // One line around the given middle, made smaller if it is too long. turned: reads from the players' side to the dealer's.
-    private static unsafe void Text(byte[] pixels, string text, int x, int y, int maxWidth, int letters, Vector3 color, bool turned)
+    private static unsafe void Text(Picture pixels, string text, int x, int y, int maxWidth, int letters, Vector3 color, bool turned)
     {
         var context = CreateCompatibleDC(HDC.NULL);
         HFONT font = default;

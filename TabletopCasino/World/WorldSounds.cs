@@ -18,7 +18,7 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
 
     private sealed class Heard
     {
-        public required RouletteGame Game;
+        public required CasinoGame Game;
         public required IReadOnlyList<ChipStack> Chips;
         public (double Start, int Result)? Spin;
         public Task<float[]>? Preparing;
@@ -52,7 +52,7 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
                 if (table.Game is not { } game || (game.Id != mine && !configuration.OtherTableSounds))
                     continue;
                 here.Add(game.Id);
-                Listen(game, table.Chips, player.Position, mine, me);
+                Listen(game, table, player.Position, mine, me);
             }
         foreach (var gone in tables.Keys.Where(id => !here.Contains(id)).ToList())
         {
@@ -61,8 +61,9 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
         }
     }
 
-    private void Listen(RouletteGame game, IReadOnlyList<ChipStack> chips, Vector3 player, string? mine, string me)
+    private void Listen(CasinoGame game, ShownTable table, Vector3 player, string? mine, string me)
     {
+        var chips = table.Chips;
         var loud = Volume * TableSounds.LoudAt(Vector3.Distance(player, game.Position));
         if (game.Id == mine)
             loud = MathF.Max(loud, Own * Volume);
@@ -74,6 +75,8 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
         else
             foreach (var cue in TableSounds.Heard((heard.Game, heard.Chips), game, chips, game.Id == mine ? me : ""))
                 Play(cue.Sound, loud, SideOf(At(game, cue.X, cue.Z)), cue.Wait);
+        foreach (var cue in table.Cards.Heard(CasinoTable.Now))
+            Play(cue.Sound, loud, SideOf(At(game, cue.X, cue.Z)));
         (heard.Game, heard.Chips) = (game, chips);
 
         // Only start a prepared spin while its table and round are still present.
@@ -82,11 +85,11 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
             if (heard.Spin != null)
                 mixer.Stop(key => key == heard);
             heard.Spin = game.Spin;
-            heard.Preparing = game.Spin is { } next && RouletteTable.Now - next.Start < WheelSpin.Stop
+            heard.Preparing = game.Spin is { } next && CasinoTable.Now - next.Start < WheelSpin.Stop
                 ? Task.Run(async () => SoundMaker.Spin(next.Result, Random.Shared.Next(), await files))
                 : null;
         }
-        if (heard.Spin is not { } spin || RouletteTable.Now - spin.Start >= WheelSpin.Stop)
+        if (heard.Spin is not { } spin || CasinoTable.Now - spin.Start >= WheelSpin.Stop)
             return;
         var side = SideOf(At(game, RouletteLayout.WheelX, 0));
         if (heard.Preparing is not { } preparing)
@@ -99,7 +102,7 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
         heard.Preparing = null;
         if (preparing.IsCompletedSuccessfully)
         {
-            mixer.Play(preparing.Result, loud, side, RouletteTable.Now - spin.Start, heard);
+            mixer.Play(preparing.Result, loud, side, CasinoTable.Now - spin.Start, heard);
             Wake();
         }
         else
@@ -128,7 +131,7 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
         }
     }
 
-    private static Vector3 At(RouletteGame game, float x, float z) =>
+    private static Vector3 At(CasinoGame game, float x, float z) =>
         game.Position + Vector3.Transform(new Vector3(x, RouletteLayout.TopY, z), Matrix4x4.CreateRotationY(game.Rotation));
 
     // Left or right, from where it is on the screen
@@ -143,9 +146,9 @@ public sealed partial class WorldSounds(Configuration configuration, string fold
     // Quiet when the game is quiet: its master volume, its sound effects, and when its window isn't in front
     private void LookAtGame()
     {
-        if (RouletteTable.Now - looked < LookEvery)
+        if (CasinoTable.Now - looked < LookEvery)
             return;
-        looked = RouletteTable.Now;
+        looked = CasinoTable.Now;
         var system = Plugin.GameConfig.System;
         uint Of(string name, uint usual) => system.TryGet(name, out uint value) ? value : usual;
         bool On(string name) => Of(name, 0) != 0;

@@ -31,7 +31,7 @@ public sealed class Plugin : IDalamudPlugin
     public Configuration Configuration { get; }
     public WorldTables World { get; } = new();
     public WindowTable WindowTable { get; }
-    public RouletteTable Table { get; }
+    public CasinoTable Table { get; }
     public WorldSounds Sounds { get; }
     // Pretend people, only on the practice server
     public List<PracticeGuest> Guests { get; } = [];
@@ -41,7 +41,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly Dictionary<string, ShownTable> shown = []; // by the table's id
     private readonly HashSet<string> asked = []; // whose requests opened the window already
-    private RouletteGame? noted; // the newest state that the unpaid list knows
+    private CasinoGame? noted; // the newest state that the unpaid list knows
     private string? place;
 
     private readonly WindowSystem windows = new("TabletopCasino");
@@ -51,7 +51,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         WindowTable = new WindowTable(World.Prepared);
-        Table = new RouletteTable(Configuration.Seat);
+        Table = new CasinoTable(Configuration.Seat);
         Sounds = new WorldSounds(Configuration, Path.Combine(PluginInterface.AssemblyLocation.DirectoryName!, "Sounds"));
         Table.SeatChanged += () =>
         {
@@ -128,7 +128,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void ShowTables()
     {
-        var tables = new Dictionary<string, RouletteGame>();
+        var tables = new Dictionary<string, CasinoGame>();
         if (Configuration.ShowTables)
             foreach (var other in Nearby.Where(t => t.Visible).Take(MostTables))
                 tables[other.Id] = other;
@@ -147,8 +147,11 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
+    // The cards on my table as they are shown at this moment
+    public MovingCards? Cards => Table.Game is { } game ? shown.GetValueOrDefault(game.Id)?.Cards : null;
+
     // Other people's tables, the nearest first
-    public IEnumerable<RouletteGame> Nearby => ObjectTable.LocalPlayer is not { } me ? [] :
+    public IEnumerable<CasinoGame> Nearby => ObjectTable.LocalPlayer is not { } me ? [] :
         Table.Others.Values.Where(t => Vector3.Distance(t.Position, me.Position) < TablesReach).OrderBy(t => Vector3.Distance(t.Position, me.Position));
 
     // Who asks for a seat at my table. Someone who isn't really here is left out: they may pretend to be somebody else.

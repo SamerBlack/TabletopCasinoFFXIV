@@ -93,7 +93,7 @@ public sealed class MainWindow : Window
         ImGui.EndTabBar();
     }
 
-    private void DrawStart(RouletteTable table)
+    private void DrawStart(CasinoTable table)
     {
         DrawConnection(table);
         if (table.State == LinkState.Online && table.Seat != null && !table.Elsewhere)
@@ -110,11 +110,11 @@ public sealed class MainWindow : Window
         if (!Practice)
             return;
         Header("Try it alone");
-        ImGui.TextWrapped("Practice guests are pretend people, only on this PC. They open a gil table and play at it, so you can watch and ask for a seat. It is a high roller table when you chose that above.");
+        ImGui.TextWrapped("Practice guests are pretend people, only on this PC. They open a gil table and play at it, so you can watch and ask for a seat. They take the game and the table that you chose above.");
         if (plugin.Guests.Count > 0)
             DrawGuestsLeave();
-        else if (Button("Let practice guests open a table in front of me", table.CanOpen && WorldTables.Allowed) && FindSpot() is { } spot)
-            plugin.Guests.Add(new PracticeGuest(BankName) { Opens = spot, HighRoller = plugin.Configuration.HighRoller });
+        else if (Button("Let practice guests open a table in front of me", table.CanOpen && WorldTables.Allowed) && FindSpot(plugin.Configuration.OpenBlackjack) is { } spot)
+            plugin.Guests.Add(new PracticeGuest(BankName) { Opens = spot, HighRoller = plugin.Configuration.HighRoller, Blackjack = plugin.Configuration.OpenBlackjack });
         // The second one can only ask when the table is there
         if (plugin.Guests is [{ Table: { } open, Opens: not null }])
             plugin.Guests.Add(new PracticeGuest(GuestName) { Wants = open });
@@ -136,10 +136,16 @@ public sealed class MainWindow : Window
         ImGui.Separator();
     }
 
-    private void DrawOpen(RouletteTable table)
+    private void DrawOpen(CasinoTable table)
     {
         var configuration = plugin.Configuration;
         var changed = false;
+        if (ImGui.RadioButton("Roulette", !configuration.OpenBlackjack))
+            (configuration.OpenBlackjack, changed) = (false, true);
+        ImGui.SameLine();
+        if (ImGui.RadioButton("Blackjack", configuration.OpenBlackjack))
+            (configuration.OpenBlackjack, changed) = (true, true);
+        var blackjack = configuration.OpenBlackjack;
         if (ImGui.RadioButton("Play chips", !configuration.OpenGil))
             (configuration.OpenGil, changed) = (false, true);
         ImGui.SameLine();
@@ -152,10 +158,10 @@ public sealed class MainWindow : Window
         if (ImGui.RadioButton("High roller table", roller))
             (configuration.HighRoller, changed) = (true, true);
         roller = configuration.HighRoller;
-        var lows = RouletteGame.Lows(roller);
+        var lows = CasinoGame.Lows(roller);
         var low = lows.Contains(configuration.Low) ? configuration.Low : lows[0];
-        long[] limits = [RouletteGame.NoLimit, .. lows.Where(v => v >= low)];
-        var limit = limits.Contains(configuration.Limit) ? configuration.Limit : RouletteGame.NoLimit;
+        long[] limits = [CasinoGame.NoLimit, .. lows.Where(v => v >= low)];
+        var limit = limits.Contains(configuration.Limit) ? configuration.Limit : CasinoGame.NoLimit;
         if (configuration.OpenGil)
         {
             if (Choose("Smallest chip", ref low, lows))
@@ -163,14 +169,18 @@ public sealed class MainWindow : Window
             if (Choose("Most per player in one round", ref limit, limits))
                 (configuration.Limit, changed) = (limit, true);
             ImGui.TextWrapped("You are the bank and don't bet.");
-            if (limit == RouletteGame.NoLimit)
-                ImGui.TextColored(Warning, "Without a limit you could owe more gil than you have: 1,000,000 on one number wins 35,000,000.");
+            if (limit == CasinoGame.NoLimit)
+                ImGui.TextColored(Warning, blackjack
+                    ? "Without a limit you could owe more gil than you have: with 1,000,000, a split and two doubles win 4,000,000."
+                    : "Without a limit you could owe more gil than you have: 1,000,000 on one number wins 35,000,000.");
             else
-                ImGui.TextWrapped($"With {RouletteGame.Seats} players, the most you could lose in one round is {Money(RouletteGame.Seats * 35 * limit)} gil.");
+                ImGui.TextWrapped($"With {CasinoGame.SeatsAt(blackjack)} players, the most you could lose in one round is {Money(CasinoGame.SeatsAt(blackjack) * (blackjack ? 4 : 35) * limit)} gil.");
             ImGui.TextColored(Warning, Trust);
         }
         else
-            ImGui.TextWrapped($"For practice. Everyone starts with {Money(roller ? RouletteGame.HighRollerChips : RouletteGame.ClassicChips)} in chips, you play too, and nobody owes anything.");
+            ImGui.TextWrapped($"For practice. Everyone starts with {Money(roller ? CasinoGame.HighRollerChips : CasinoGame.ClassicChips)} in chips, you play too, and nobody owes anything.");
+        if (blackjack)
+            ImGui.TextWrapped("Blackjack pays 3 to 2. The dealer stands on 17, and the server deals from six decks that are shuffled for every round.");
         if (roller)
             ImGui.TextWrapped("Midnight blue velvet, black lacquer and gold. The smallest chip is 25,000.");
         var watch = configuration.OthersCanWatch;
@@ -178,15 +188,15 @@ public sealed class MainWindow : Window
             (configuration.OthersCanWatch, changed) = (watch, true);
         if (changed)
             configuration.Save();
-        if (Button("Open a roulette table in front of me", table.CanOpen && WorldTables.Allowed) && FindSpot() is { } spot)
-            table.Open(spot, configuration.OpenGil, low, limit, configuration.OthersCanWatch, roller);
+        if (Button($"Open a {(blackjack ? "blackjack" : "roulette")} table in front of me", table.CanOpen && WorldTables.Allowed) && FindSpot(blackjack) is { } spot)
+            table.Open(spot, configuration.OpenGil, low, limit, configuration.OthersCanWatch, roller, blackjack);
     }
 
     private const string Trust = "Bets are on trust. The add-on can't make anyone pay.";
 
     private static bool Choose(string label, ref long value, IEnumerable<long> values)
     {
-        static string Name(long value) => value == RouletteGame.NoLimit ? "No limit" : Money(value);
+        static string Name(long value) => value == CasinoGame.NoLimit ? "No limit" : Money(value);
         ImGui.SetNextItemWidth(130 * ImGuiHelpers.GlobalScale);
         if (!ImGui.BeginCombo(label, Name(value)))
             return false;
@@ -198,9 +208,9 @@ public sealed class MainWindow : Window
         return chosen;
     }
 
-    public static string Limits(long low, long high) => high == RouletteGame.NoLimit ? $"from {Money(low)}, no limit" : $"{Money(low)} to {Money(high)} per round";
+    public static string Limits(long low, long high) => high == CasinoGame.NoLimit ? $"from {Money(low)}, no limit" : $"{Money(low)} to {Money(high)} per round";
 
-    private void DrawNearby(RouletteTable table)
+    private void DrawNearby(CasinoTable table)
     {
         var none = true;
         foreach (var other in plugin.Nearby)
@@ -209,9 +219,9 @@ public sealed class MainWindow : Window
             ImGui.PushID(other.Id);
             var here = plugin.IsHere(other.Host);
             ImGui.TextUnformatted($"{(here ? plugin.NameOf(other.Host) : null) ?? UnpaidList.NoName}: {Rules(other)}");
-            ImGui.TextDisabled(other.Visible ? $"{other.Players.Count} of {RouletteGame.Seats} seats taken. Others can watch." : "Only players can see the game.");
+            ImGui.TextDisabled(other.Visible ? $"{other.Players.Count} of {other.Seats} seats taken. Others can watch." : "Only players can see the game.");
             if (table.Asking?.Table == other.Id)
-                ImGui.TextColored(Gold, $"You asked for a seat. Waiting for an answer... {Math.Ceiling(Math.Max(0, table.Asking.Until - RouletteTable.Now))}");
+                ImGui.TextColored(Gold, $"You asked for a seat. Waiting for an answer... {Math.Ceiling(Math.Max(0, table.Asking.Until - CasinoTable.Now))}");
             else if (!here)
                 ImGui.TextDisabled("The host isn't here right now.");
             else
@@ -229,7 +239,7 @@ public sealed class MainWindow : Window
             ImGui.TextDisabled("None at the moment.");
     }
 
-    public static string Rules(RouletteGame game) => $"{(game.HighRoller ? "high roller roulette" : "roulette")} {(game.Gil ? $"for gil, {Limits(game.Low, game.High)}" : "with play chips")}";
+    public static string Rules(CasinoGame game) => $"{(game.HighRoller ? "high roller " : "")}{(game.Blackjack ? "blackjack" : "roulette")} {(game.Gil ? $"for gil, {Limits(game.Low, game.High)}" : "with play chips")}";
 
     private void DrawUnpaid(List<Unpaid> unpaid)
     {
@@ -294,7 +304,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private static void DrawConnection(RouletteTable table)
+    private static void DrawConnection(CasinoTable table)
     {
         switch (table.State)
         {
@@ -314,20 +324,23 @@ public sealed class MainWindow : Window
         }
     }
 
-    private Spot? FindSpot()
+    private Spot? FindSpot(bool blackjack)
     {
-        var spot = Surroundings.FindSpot(Plugin.ObjectTable.LocalPlayer!);
+        var spot = Surroundings.FindSpot(Plugin.ObjectTable.LocalPlayer!, blackjack);
         problem = spot.Problem;
         return problem == null ? spot : null;
     }
 
-    private void DrawTable(RouletteTable table, RouletteGame game)
+    private void DrawTable(CasinoTable table, CasinoGame game)
     {
         if (!table.Ready)
             DrawConnection(table);
         else
             DrawStatus(table, game);
-        DrawLast(game);
+        if (game.Blackjack)
+            ImGui.TextDisabled("Blackjack pays 3 to 2. The dealer stands on 17.");
+        else
+            DrawLast(game);
 
         // As large as fits, with room for the rows below
         var room = ImGui.GetContentRegionAvail();
@@ -341,11 +354,22 @@ public sealed class MainWindow : Window
         var chip = values.Contains(configuration.Chip) ? configuration.Chip : values[0];
         var stacks = ChipStack.Of(game, table.Seat!.Player, table.Bets, MostInWindow);
         var size = new Vector2(MathF.Floor(width), MathF.Floor(width / TopView.Aspect));
-        var view = TopView.At(game.Phase, RouletteTable.Now - game.PhaseBegan);
-        var pictures = plugin.WindowTable.Draw(game, stacks, view, (int)size.X, (int)size.Y);
+        var view = TopView.At(game.Phase, CasinoTable.Now - game.PhaseBegan, game.Blackjack);
+        var cards = plugin.Cards;
+        var pictures = plugin.WindowTable.Draw(game, stacks, cards?.Poses(CasinoTable.Now) ?? [], view, (int)size.X, (int)size.Y);
         // In the middle when there is room at the sides
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, MathF.Floor((room.X - size.X) / 2)));
-        if (RouletteField.Draw(pictures, view, size, stacks, table.Bets, table.CanBet, chip, table.Me?.Seat ?? 0, game.Phase == Phase.Paying ? game.Last[0] : null, game.HighRoller) is var (bet, take))
+        if (game.Blackjack)
+        {
+            if (BlackjackField.Draw(pictures, view, size, stacks, game, cards, table.Me?.Seat, table.Bets.GetValueOrDefault(BlackjackLayout.Spot), table.CanBet, chip) is { } away)
+            {
+                if (away)
+                    table.Take(BlackjackLayout.Spot, chip);
+                else
+                    table.Place(BlackjackLayout.Spot, chip);
+            }
+        }
+        else if (RouletteField.Draw(pictures, view, size, stacks, table.Bets, table.CanBet, chip, table.Me?.Seat ?? 0, game.Phase == Phase.Paying ? game.Last[0] : null, game.HighRoller) is var (bet, take))
         {
             if (take)
                 table.Take(bet.Name, chip);
@@ -353,7 +377,9 @@ public sealed class MainWindow : Window
                 table.Place(bet.Name, chip);
         }
 
-        if (table.Betting)
+        if (table.Betting && game.Phase is Phase.Dealing or Phase.Playing or Phase.Dealer)
+            DrawChoices(table, game);
+        else if (table.Betting)
             DrawBetting(table, game, pictures, values, chip);
         foreach (var player in requests)
             DrawRequest(table, player);
@@ -369,13 +395,13 @@ public sealed class MainWindow : Window
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.93f, 0.74f, 0.36f, 1));
             ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.68f, 0.49f, 0.18f, 1));
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.10f, 0.07f, 0.03f, 1));
-            ImGui.BeginDisabled(!table.CanSpin);
-            if (ImGui.Button("SPIN", new Vector2(110 * ImGuiHelpers.GlobalScale, 0)))
-                table.Spin();
+            ImGui.BeginDisabled(game.Blackjack ? !table.CanDeal : !table.CanStart);
+            if (ImGui.Button(game.Blackjack ? "DEAL" : "SPIN", new Vector2(110 * ImGuiHelpers.GlobalScale, 0)))
+                table.Start();
             ImGui.EndDisabled();
             ImGui.PopStyleColor(4);
             ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
-            if (Button("Move it in front of me", table.CanSpin && WorldTables.Allowed) && FindSpot() is { } spot)
+            if (Button("Move it in front of me", table.CanStart && WorldTables.Allowed) && FindSpot(game.Blackjack) is { } spot)
                 table.Move(spot);
             ImGui.SameLine();
         }
@@ -389,7 +415,7 @@ public sealed class MainWindow : Window
             DrawGuests(table, game);
     }
 
-    private void DrawBetting(RouletteTable table, RouletteGame game, WindowTable.Pictures? pictures, IReadOnlyList<long> values, long chip)
+    private void DrawBetting(CasinoTable table, CasinoGame game, WindowTable.Pictures? pictures, IReadOnlyList<long> values, long chip)
     {
         var configuration = plugin.Configuration;
         if (RouletteField.ChipTray(pictures, values, chip, table.Free) is { } picked)
@@ -407,12 +433,53 @@ public sealed class MainWindow : Window
         if (Button("Repeat", table.CanRepeat))
             table.Repeat();
         ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
-        ImGui.TextUnformatted($"On the table: {Money(table.OnTable)}{(game.High == RouletteGame.NoLimit ? "" : $"     {(game.Gil ? "You can still bet" : "Chips left")}: {Money(table.Free)}")}");
+        ImGui.TextUnformatted($"On the table: {Money(table.OnTable)}{(game.High == CasinoGame.NoLimit ? "" : $"     {(game.Gil ? "You can still bet" : "Chips left")}: {Money(table.Free)}")}");
         if (!game.Gil && table.Ready && table.OnTable == 0 && table.Free < game.Low)
             ImGui.TextColored(Warning, $"You are out of chips. {(table.IsHost ? "Close the table and open a new one" : "Leave and ask for a seat again")} to get {Money(game.StartChips)} again.");
     }
 
-    private void DrawRequest(RouletteTable table, string player)
+    // Hit, stand, double and split, where the chips are between rounds
+    private static void DrawChoices(CasinoTable table, CasinoGame game)
+    {
+        var (choices, gap, height) = (table.Choices, ImGui.GetStyle().ItemSpacing.X, ImGui.GetFrameHeight());
+        var mine = game.Turn is { } now && now.Player == table.Seat!.Player ? table.Me?.Hands?.ElementAtOrDefault(now.Hand) : null;
+        var size = new Vector2(MathF.Min(170 * ImGuiHelpers.GlobalScale, (ImGui.GetContentRegionAvail().X - 3 * gap) / 4), height * 2.9f);
+        var more = mine == null ? "" : $"{Pile.Short(Pile.Amount(mine.Bet))} more";
+        ReadOnlySpan<(string Choice, string About, int Color)> buttons =
+            [("hit", "one more card", 0x1f7a4a), ("stand", "no more cards", 0x9c2430), ("double", mine == null ? "one last card" : $"{more}, one card", 0xb0802c), ("split", mine == null ? "two hands" : $"{more}, two hands", 0x3c4fa8)];
+        foreach (var (choice, about, color) in buttons)
+        {
+            if (choice != "hit")
+                ImGui.SameLine();
+            var (from, enabled) = (ImGui.GetCursorScreenPos(), choices.Contains(choice));
+            Vector4 Shade(float by) => (TableShapes.Rgb(color) * by) with { W = 1 };
+            ImGui.PushStyleColor(ImGuiCol.Button, Shade(1));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Shade(1.3f));
+            ImGui.PushStyleColor(ImGuiCol.ButtonActive, Shade(0.8f));
+            ImGui.BeginDisabled(!enabled);
+            if (ImGui.Button($"##{choice}", size))
+                table.Act(choice);
+            ImGui.EndDisabled();
+            ImGui.PopStyleColor(3);
+            var (list, middle, ink) = (ImGui.GetWindowDrawList(), from + size / 2, ImGui.ColorConvertFloat4ToU32(TableShapes.Rgb(0xfbf6e6) with { W = enabled ? 1 : 0.4f }));
+            RouletteField.Text(list, middle - new Vector2(0, height * 0.42f), height * 1.05f, ink, choice.ToUpperInvariant());
+            RouletteField.Text(list, middle + new Vector2(0, height * 0.72f), MathF.Min(ImGui.GetFontSize() * 0.85f, size.X * 0.11f), ink, about);
+        }
+        // How long there is to decide
+        if (mine == null)
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextDisabled($"Your bet: {Money(table.Me!.Staked)}");
+            return;
+        }
+        var left = Math.Clamp(CasinoTable.TurnTime - (CasinoTable.Now - game.PhaseBegan), 0, CasinoTable.TurnTime);
+        ImGui.PushStyleColor(ImGuiCol.PlotHistogram, left < 8 ? Red : Gold);
+        ImGui.ProgressBar((float)(left / CasinoTable.TurnTime), new Vector2(size.X * 4 + gap * 3, height), "");
+        ImGui.PopStyleColor();
+        RouletteField.Text(ImGui.GetWindowDrawList(), (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2, ImGui.GetFontSize(), ImGui.ColorConvertFloat4ToU32(left < 8 ? Light : TableShapes.Rgb(0x1a1206)), $"{Math.Ceiling(left)}");
+    }
+
+    private void DrawRequest(CasinoTable table, string player)
     {
         ImGui.PushID(player);
         ImGui.AlignTextToFramePadding();
@@ -430,14 +497,14 @@ public sealed class MainWindow : Window
     private string Name(string player) => plugin.NameOf(player) ?? plugin.Configuration.Unpaid.FirstOrDefault(u => u.Other == player)?.Name ?? UnpaidList.NoName;
 
     // The players this one has something to do with. A host sees everyone, also those who left with a total.
-    private IEnumerable<string> Accounts(RouletteGame game)
+    private IEnumerable<string> Accounts(CasinoGame game)
     {
         if (!plugin.Table.IsHost)
             return game.Gil ? [plugin.Table.Seat!.Player] : [];
         return game.Players.Select(p => p.Player).Where(p => p != game.Host).Union(game.Owed.Where(o => o.Value != 0).Select(o => o.Key));
     }
 
-    private void DrawAccount(RouletteTable table, RouletteGame game, string player)
+    private void DrawAccount(CasinoTable table, CasinoGame game, string player)
     {
         ImGui.PushID(player);
         var other = Name(table.IsHost ? player : game.Host);
@@ -472,7 +539,7 @@ public sealed class MainWindow : Window
         ImGui.PopID();
     }
 
-    private void DrawPaid(RouletteTable table, RouletteGame game, string player, string other, long total)
+    private void DrawPaid(CasinoTable table, CasinoGame game, string player, string other, long total)
     {
         if (game.Claims.TryGetValue(player, out var claim))
         {
@@ -497,7 +564,7 @@ public sealed class MainWindow : Window
         if (total == 0)
             return;
         // All of it, until something else is typed
-        var most = (int)Math.Min(Math.Abs(total), RouletteTable.MostAtOnce);
+        var most = (int)Math.Min(Math.Abs(total), CasinoTable.MostAtOnce);
         var amount = amounts.TryGetValue(player, out var typed) && typed.Total == total ? typed.Amount : most;
         ImGui.SameLine();
         ImGui.SetNextItemWidth(110 * ImGuiHelpers.GlobalScale);
@@ -508,7 +575,7 @@ public sealed class MainWindow : Window
             table.Paid(player, amount);
     }
 
-    private void DrawGoing(RouletteTable table, RouletteGame game)
+    private void DrawGoing(CasinoTable table, CasinoGame game)
     {
         var unsettled = game.Owed.Values.Any(o => o != 0);
         // Without a connection it is only forgotten here
@@ -533,7 +600,7 @@ public sealed class MainWindow : Window
         ImGui.EndPopup();
     }
 
-    private static void Go(RouletteTable table)
+    private static void Go(CasinoTable table)
     {
         if (table.IsHost || !table.Ready)
             table.Close();
@@ -541,7 +608,7 @@ public sealed class MainWindow : Window
             table.Leave();
     }
 
-    private void DrawGuests(RouletteTable table, RouletteGame game)
+    private void DrawGuests(CasinoTable table, CasinoGame game)
     {
         if (Button("Let a practice guest ask for a seat", table.Ready && plugin.Guests.Count < 3))
             plugin.Guests.Add(new PracticeGuest($"{GuestName} {Enumerable.Range(1, 3).First(n => plugin.Guests.All(g => g.Name != $"{GuestName} {n}"))}") { Wants = game.Id });
@@ -565,30 +632,55 @@ public sealed class MainWindow : Window
         return pressed;
     }
 
-    private static void DrawStatus(RouletteTable table, RouletteGame game)
+    private static void DrawStatus(CasinoTable table, CasinoGame game)
     {
         switch (game.Phase)
         {
             case Phase.Closing:
-                ImGui.TextColored(Gold, $"Last bets! {Math.Ceiling(Math.Max(0, RouletteTable.ClosingTime - (RouletteTable.Now - game.PhaseBegan)))}");
+                ImGui.TextColored(Gold, $"Last bets! {Math.Ceiling(Math.Max(0, CasinoTable.ClosingTime - (CasinoTable.Now - game.PhaseBegan)))}");
                 return;
             case Phase.Rolling:
                 ImGui.TextColored(Gold, "No more bets. The ball is rolling...");
+                return;
+            case Phase.Dealing:
+                ImGui.TextColored(Gold, "No more bets. The cards are dealt...");
+                return;
+            case Phase.Playing when game.Turn is { } turn && game.Players.FirstOrDefault(p => p.Player == turn.Player) is { } playing:
+                if (playing == table.Me)
+                    ImGui.TextColored(Green, playing.Hands is { Count: > 1 } ? $"Your turn, {(turn.Hand == 0 ? "left" : "right")} hand." : "Your turn.");
+                else
+                {
+                    ImGui.TextColored(Gold, "Another player decides:");
+                    ImGui.SameLine();
+                    ImGui.ColorButton("##turn", RouletteField.Paint(playing.Seat), ImGuiColorEditFlags.NoTooltip, new Vector2(ImGui.GetTextLineHeight()));
+                }
+                return;
+            case Phase.Paying when table.Outcome == null:
+                ImGui.TextColored(Gold, "The round is over.");
+                return;
+            case Phase.Playing or Phase.Dealer:
+                ImGui.TextColored(Gold, "The dealer's turn...");
                 return;
         }
         if (table.Outcome is not var (number, net))
         {
             ImGui.TextColored(Gold, table switch
             {
+                { Betting: false } when game.Blackjack => "Wait for the bets, then press Deal.",
+                { IsHost: true } when game.Blackjack => "Place your bet: click your golden circle, right-click takes a chip away. Then press Deal.",
+                _ when game.Blackjack => "Place your bet: click your golden circle, right-click takes a chip away. The host starts.",
                 { Betting: false } => "Wait for the bets, then press Spin.",
                 { IsHost: true } => "Place your bets: click the field, right-click takes a chip away. Then press Spin.",
                 _ => "Place your bets: click the field, right-click takes a chip away. The host spins the wheel.",
             });
             return;
         }
-        var (name, color) = ColorOf(number);
-        ImGui.TextColored(color, $"{number}, {name}.");
-        ImGui.SameLine();
+        if (number is { } ball)
+        {
+            var (name, color) = ColorOf(ball);
+            ImGui.TextColored(color, $"{ball}, {name}.");
+            ImGui.SameLine();
+        }
         ImGui.TextUnformatted(net > 0 ? $"You won {Money(net)}." : net < 0 ? $"You lost {Money(-net)}." : "You neither won nor lost.");
         if (game.Phase != Phase.Open)
             return;
@@ -596,7 +688,7 @@ public sealed class MainWindow : Window
         ImGui.TextColored(Gold, table.Betting ? "Place your bets." : "Bets are open.");
     }
 
-    private static void DrawLast(RouletteGame game)
+    private static void DrawLast(CasinoGame game)
     {
         ImGui.TextDisabled("Last numbers");
         var (list, height) = (ImGui.GetWindowDrawList(), ImGui.GetTextLineHeight());

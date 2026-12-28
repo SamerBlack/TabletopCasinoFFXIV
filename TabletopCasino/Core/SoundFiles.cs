@@ -14,6 +14,7 @@ public sealed class SoundFiles
     {
         [CasinoSound.ChipOnCloth] = "chip-on-cloth", [CasinoSound.ChipOnChip] = "chip-on-chip", [CasinoSound.ChipUp] = "chip-up", [CasinoSound.Sweep] = "sweep",
         [CasinoSound.Payout] = "payout", [CasinoSound.Win] = "win", [CasinoSound.Bell] = "bell", [CasinoSound.Knock] = "knock",
+        [CasinoSound.CardSlide] = "card-slide", [CasinoSound.CardFlip] = "card-flip", [CasinoSound.YourTurn] = "your-turn",
     };
 
     // Remember the actual recording, separately for each sound. Spins can be prepared on different threads.

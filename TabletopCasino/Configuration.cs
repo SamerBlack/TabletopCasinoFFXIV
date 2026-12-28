@@ -17,9 +17,10 @@ public class Configuration : IPluginConfiguration
     public long Chip { get; set; } = 1000; // the one chosen last
 
     // For opening a table, as chosen last
+    public bool OpenBlackjack { get; set; }
     public bool OpenGil { get; set; }
     public long Low { get; set; } = 1000;
-    public long Limit { get; set; } = RouletteGame.NoLimit; // the most one player may bet in a round
+    public long Limit { get; set; } = CasinoGame.NoLimit; // the most one player may bet in a round
     public bool HighRoller { get; set; }
     public bool OthersCanWatch { get; set; } = true;
 

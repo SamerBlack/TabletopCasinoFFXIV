@@ -4,6 +4,25 @@
 - [x] `/casino` opens the window, and isn't taken by another add-on
 - [ ] Switching the add-on off and on again in `/xlplugins` gives no error
 
+## Test in game: blackjack
+Needs the practice server: double-click `Practice server.cmd`.
+
+- [ ] **Open a table**: choose **Blackjack**, then play chips. A half-round table appears in front of you, with you on the players' side
+- [ ] Both designs look right by day, at night and indoors. The print on the cloth and the cards don't flicker when the camera moves
+- [ ] The table stands well on a slope, with all four legs on the ground
+- [ ] Click your golden circle to bet, right-click to take a chip away, then **DEAL**. Alone there is no waiting for last bets
+- [ ] Cards slide out of the box one after the other and turn over. The dealer's second card stays face down until everyone has played
+- [ ] Your ranks can be read on the 3D table from where you stand
+- [ ] **HIT**, **STAND**, **DOUBLE** and **SPLIT** work, with golden light around your hand and a bar for the 30 seconds. When the time is up, you stand
+- [ ] Splitting a pair makes two hands with their own chips and results
+- [ ] The total next to a hand never changes before the card lies there
+- [ ] At the end: chips of losers disappear, winners get theirs next to their bet, a blackjack gets one and a half times the bet, and the cards slide to the tray at the left
+- [ ] Let two practice guests ask for a seat. They play by themselves, and their results are right
+- [ ] For gil: **Let practice guests open a table in front of me**, watch, then ask for a seat. Totals and **Paid** work as at roulette
+- [ ] The sign above the table shows the dealer's cards and each hand in the color of its chips, without names
+- [ ] Sounds: a card sliding, a card turning over, and two soft notes when it is your turn. Good enough, or ask ChatGPT for them with `art/sounds.md`?
+- [ ] Roulette still works as before, and the game runs as smoothly near a table
+
 ## Test in game: the new window
 - [ ] The window shows the real table from above, a few seconds after the add-on starts. Until then it shows the simple field
 - [ ] Left click lays a chip down, right click takes one away at once, without a question: the kind you have in hand, or else the one on top

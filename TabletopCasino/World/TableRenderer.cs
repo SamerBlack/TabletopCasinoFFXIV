@@ -12,7 +12,7 @@ namespace TabletopCasino.World;
 
 // Rotation is where the players' side points, in radians, the same way the game turns characters. No ball before the first spin.
 // Legs: how much further than usual each leg reaches down, on uneven ground.
-public readonly record struct PlacedTable(Vector3 Position, float Rotation, BallSpot? Ball = null, Vector4 Legs = default, float Opacity = 1, IReadOnlyList<ChipStack>? Chips = null, bool HighRoller = false, bool OnlyChips = false);
+public readonly record struct PlacedTable(Vector3 Position, float Rotation, BallSpot? Ball = null, Vector4 Legs = default, float Opacity = 1, IReadOnlyList<ChipStack>? Chips = null, bool HighRoller = false, bool OnlyChips = false, bool Blackjack = false, IReadOnlyList<CardPose>? Cards = null);
 
 public unsafe struct SceneInput
 {
@@ -42,7 +42,7 @@ public sealed unsafe class TableRenderer : IDisposable
         public Vector4 Tint;
         public Vector2 PixelToDepth;
         public float Tolerance;
-        public uint Checks; // 1 = depth, 2 = menus
+        public uint Checks; // 1 = depth, 2 = menus, 4 = the half-round table
         public Vector3 Camera;
         public float ProbeWeight; // the size must be a multiple of 16
     }
@@ -56,17 +56,22 @@ public sealed unsafe class TableRenderer : IDisposable
         private static readonly (string Entry, string Target)[] Programs = [("TableVS", "vs_5_0"), ("ScreenVS", "vs_5_0"), ("TablePS", "ps_5_0"), ("ScreenPS", "ps_5_0"), ("ProbePS", "ps_5_0")];
 
         internal readonly Dictionary<string, byte[]> Code = Programs.ToDictionary(p => p.Entry, p => Compile(Sizes + Shaders, p.Entry, p.Target));
-        internal readonly byte[] ClassicPrint = TablePicture.Make(false), HighRollerPrint = TablePicture.Make(true);
+        internal readonly Picture ClassicPrint = TablePicture.Make(false), HighRollerPrint = TablePicture.Make(true), BlackjackPrint = TablePicture.MakeBlackjack();
         internal readonly List<Vertex> Vertices = [];
         internal readonly List<int> Indices = [];
         internal readonly Part Ball, Shadow;
         internal readonly Part[] Discs, Chips, Tens; // discs by player, chips by value: one, and ten on each other
         internal readonly Model Classic, HighRoller;
+        internal readonly Part[] BlackjackTables; // classic, high roller
+        internal readonly Part[][] Cards; // the same, by card
 
         public Prepared()
         {
             Classic = AddModel(TableLook.Classic);
             HighRoller = AddModel(TableLook.HighRoller);
+            bool[] looks = [false, true];
+            BlackjackTables = looks.Select(rich => Add(TableShapes.BlackjackTable(rich ? TableLook.HighRoller : TableLook.Classic))).ToArray();
+            Cards = looks.Select(rich => Enumerable.Range(0, Core.Cards.Count).Select(card => Add(TableShapes.Card(card, rich))).ToArray()).ToArray();
             Ball = Add(TableShapes.Ball());
             Shadow = Add(TableShapes.Shadow());
             Discs = TableShapes.PlayerColors.Select(color => Add(TableShapes.Disc(color))).ToArray();
@@ -91,6 +96,7 @@ public sealed unsafe class TableRenderer : IDisposable
         #define CORNER {TableShapes.Corner}
         #define WHEEL_X ({RouletteLayout.WheelX})
         #define EDGE float2(6.8, 0.17)
+        #define HALF_ROUND float2({BlackjackLayout.Radius}, {BlackjackLayout.Straight})
 
         """);
 
@@ -272,6 +278,11 @@ public sealed unsafe class TableRenderer : IDisposable
         // How dark the cloth gets towards the padded edge and the wheel
         float Nearby(float2 at)
         {
+            if (checks & 4)
+            {
+                float near = min(HALF_ROUND.x - length(at - float2(0, HALF_ROUND.y)), at.y - HALF_ROUND.y);
+                return lerp(0.5, 1, 1 - exp(-max(near, 0) / 0.035));
+            }
             float2 q = abs(at) - CLOTH + CORNER;
             float edge = CORNER - length(max(q, 0)) - min(max(q.x, q.y), 0);
             float wheel = length(at - float2(WHEEL_X, 0)) - 0.4;
@@ -500,6 +511,7 @@ public sealed unsafe class TableRenderer : IDisposable
     private readonly ID3D11SamplerState* smoothly;
     private readonly ID3D11ShaderResourceView* classicPrint;
     private readonly ID3D11ShaderResourceView* highRollerPrint;
+    private readonly ID3D11ShaderResourceView* blackjackPrint;
     private readonly ID3D11InputLayout* layout;
     private readonly ID3D11Buffer* vertices;
     private readonly ID3D11Buffer* indices;
@@ -513,6 +525,8 @@ public sealed unsafe class TableRenderer : IDisposable
     private readonly Part ball, shadow;
     private readonly Part[] discs, chips, tens;
     private readonly Model classic, highRoller;
+    private readonly Part[] blackjackTables;
+    private readonly Part[][] cards;
 
     private int width, height;
     private ID3D11Texture2D* smooth;
@@ -563,6 +577,7 @@ public sealed unsafe class TableRenderer : IDisposable
             Own(tablePs);
             classicPrint = Print(prepared.ClassicPrint);
             highRollerPrint = Print(prepared.HighRollerPrint);
+            blackjackPrint = Print(prepared.BlackjackPrint);
             var samplerDesc = new D3D11_SAMPLER_DESC
             {
                 Filter = D3D11_FILTER.D3D11_FILTER_ANISOTROPIC,
@@ -593,6 +608,7 @@ public sealed unsafe class TableRenderer : IDisposable
             Own(probeView);
 
             (classic, highRoller, ball, shadow, discs, chips, tens) = (prepared.Classic, prepared.HighRoller, prepared.Ball, prepared.Shadow, prepared.Discs, prepared.Chips, prepared.Tens);
+            (blackjackTables, cards) = (prepared.BlackjackTables, prepared.Cards);
             vertices = MakeBuffer<Vertex>(CollectionsMarshal.AsSpan(prepared.Vertices), D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER);
             indices = MakeBuffer<int>(CollectionsMarshal.AsSpan(prepared.Indices), D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER);
             constants = MakeBuffer<Constants>([default], D3D11_BIND_FLAG.D3D11_BIND_CONSTANT_BUFFER);
@@ -642,9 +658,9 @@ public sealed unsafe class TableRenderer : IDisposable
     }
 
     // What is printed on one design's cloth and wheel, with smaller copies of itself, so it stays calm from far away
-    private ID3D11ShaderResourceView* Print(byte[] picture)
+    private ID3D11ShaderResourceView* Print(Picture picture)
     {
-        var desc = new D3D11_TEXTURE2D_DESC(DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, PrintPlan.Width, PrintPlan.Height, 1, 0,
+        var desc = new D3D11_TEXTURE2D_DESC(DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, (uint)picture.Width, (uint)picture.Height, 1, 0,
             (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET),
             miscFlags: (uint)D3D11_RESOURCE_MISC_FLAG.D3D11_RESOURCE_MISC_GENERATE_MIPS);
         ID3D11Texture2D* texture;
@@ -653,8 +669,8 @@ public sealed unsafe class TableRenderer : IDisposable
         ID3D11ShaderResourceView* view;
         Check(device->CreateShaderResourceView((ID3D11Resource*)texture, null, &view));
         Own(view);
-        fixed (byte* pixels = picture)
-            immediate->UpdateSubresource((ID3D11Resource*)texture, 0, null, pixels, PrintPlan.Width * 4, 0);
+        fixed (byte* pixels = picture.Rgba)
+            immediate->UpdateSubresource((ID3D11Resource*)texture, 0, null, pixels, (uint)picture.Width * 4, 0);
         immediate->GenerateMips(view);
         return view;
     }
@@ -751,6 +767,28 @@ public sealed unsafe class TableRenderer : IDisposable
             context->DrawIndexed(part.Count, part.FirstIndex, part.FirstVertex);
         }
 
+        void DrawBlackjack(PlacedTable placed, Vector4 tint)
+        {
+            fixed (ID3D11ShaderResourceView** print = &blackjackPrint) context->PSSetShaderResources(2, 1, print);
+            var look = placed.HighRoller ? 1 : 0;
+            values.Checks |= 4;
+            DrawPart(blackjackTables[look], Place(placed, Vector3.Zero), tint, 0.02f);
+            values.Checks &= ~4u;
+            const float above = 0.0022f; // so that the back of a card isn't in the cloth
+            // The higher a card is, the wider and fainter its shadow
+            context->OMSetDepthStencilState(seeThrough, 0);
+            foreach (var card in placed.Cards ?? [])
+            {
+                var size = 0.62f + 4 * card.At.Y;
+                DrawPart(shadow, Matrix4x4.CreateScale(BlackjackLayout.CardWide * size, 1, BlackjackLayout.CardHigh * size) * Matrix4x4.CreateRotationY(card.Turn) * Place(placed, new Vector3(card.At.X, RouletteLayout.TopY + 0.0012f, card.At.Z)),
+                    tint with { W = tint.W * 0.8f / (1 + 40 * card.At.Y) }, 0.02f);
+            }
+            context->OMSetDepthStencilState(solid, 0);
+            foreach (var card in (placed.Cards ?? []).Append(new CardPose(Cards.Back, new Vector3(BlackjackLayout.Discards.X, TableShapes.DiscardsHigh, BlackjackLayout.Discards.Y), MathF.PI / 2, 1)))
+                DrawPart(cards[look][Math.Max(0, card.Card)], Matrix4x4.CreateRotationZ(MathF.PI * card.Flip) * Matrix4x4.CreateRotationY(card.Turn)
+                    * Place(placed, card.At + new Vector3(0, RouletteLayout.TopY + above, 0)), tint, 0.02f);
+        }
+
         // shortcut: all tables get the light of the nearest one, give each its own pixel when that shows
         if (scene.Screen != null && tables.Count > 0)
         {
@@ -784,7 +822,7 @@ public sealed unsafe class TableRenderer : IDisposable
         // Ground shadows first, so every table covers them
         context->OMSetDepthStencilState(seeThrough, 0);
         foreach (var placed in tables.Where(t => !t.OnlyChips))
-            DrawPart(shadow, Matrix4x4.CreateScale(1.65f, 1, 0.95f) * Slope(placed.Legs) * Place(placed, new Vector3(0, 0.01f, 0)), new Vector4(1, 1, 1, placed.Opacity), 0.1f);
+            DrawPart(shadow, Matrix4x4.CreateScale(placed.Blackjack ? 1.38f : 1.65f, 1, 0.95f) * Slope(placed.Legs, TableShapes.LegsOf(placed.Blackjack)) * Place(placed, new Vector3(0, 0.01f, 0)), new Vector4(1, 1, 1, placed.Opacity), 0.1f);
 
         var middle = new Vector3(RouletteLayout.WheelX, RouletteLayout.TopY, 0);
         foreach (var placed in tables)
@@ -800,16 +838,25 @@ public sealed unsafe class TableRenderer : IDisposable
                     DrawPart(chips[stack.Top], Matrix4x4.CreateScale(ChipSize) * Place(placed, new Vector3(stack.X, RouletteLayout.TopY, stack.Z)), tint, 0.02f);
                 continue;
             }
-            DrawPart(model.Table, Place(placed, Vector3.Zero), tint, 0.02f);
+            var legs = TableShapes.LegsOf(placed.Blackjack);
             for (var i = 0; i < 4; i++)
-                DrawPart(model.Leg, TableShapes.LongLeg(placed.Legs[i]) * Place(placed, TableShapes.Legs[i]), tint, 0.02f);
+                DrawPart(model.Leg, TableShapes.LongLeg(placed.Legs[i]) * Place(placed, legs[i]), tint, 0.02f);
+            if (placed.Blackjack)
+                DrawBlackjack(placed, tint);
+            else
+                DrawPart(model.Table, Place(placed, Vector3.Zero), tint, 0.02f);
+            context->PSSetShaderResources(2, 1, &print);
             context->OMSetDepthStencilState(seeThrough, 0);
-            DrawPart(shadow, Matrix4x4.CreateScale(0.47f, 1, 0.47f) * Place(placed, middle + new Vector3(0, 0.002f, 0)), tint, 0.02f);
+            if (!placed.Blackjack)
+                DrawPart(shadow, Matrix4x4.CreateScale(0.47f, 1, 0.47f) * Place(placed, middle + new Vector3(0, 0.002f, 0)), tint, 0.02f);
             foreach (var stack in (placed.Chips ?? []).Where(s => s.Below == 0))
                 DrawPart(shadow, Matrix4x4.CreateScale(0.034f, 1, 0.034f) * Place(placed, new Vector3(stack.X, RouletteLayout.TopY + 0.002f, stack.Z)), tint, 0.02f);
             context->OMSetDepthStencilState(solid, 0);
-            DrawPart(model.Bowl, Place(placed, middle), tint, 0.02f);
-            DrawPart(model.Rotor, Matrix4x4.CreateRotationY(-(placed.Ball?.Rotor ?? 0)) * Place(placed, middle), tint, 0.02f);
+            if (!placed.Blackjack)
+            {
+                DrawPart(model.Bowl, Place(placed, middle), tint, 0.02f);
+                DrawPart(model.Rotor, Matrix4x4.CreateRotationY(-(placed.Ball?.Rotor ?? 0)) * Place(placed, middle), tint, 0.02f);
+            }
             foreach (var stack in placed.Chips ?? [])
             {
                 var bottom = RouletteLayout.TopY + 0.0025f + (stack.Below * TableShapes.ChipHeight + stack.Nth * TableShapes.DiscHeight) * ChipSize;
@@ -827,7 +874,7 @@ public sealed unsafe class TableRenderer : IDisposable
                         DrawPart((some == 10 ? tens : chips)[value], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(askewX * (value >= Pile.FirstPlaque ? 0.05f : 0.2f)) * Place(placed, at), tint, 0.02f);
                     }
             }
-            if (placed.Ball is not { Visible: true } spot)
+            if (placed.Blackjack || placed.Ball is not { Visible: true } spot)
                 continue;
             var (sin, cos) = MathF.SinCos(spot.Angle);
             DrawPart(ball, Place(placed, middle + new Vector3(cos * spot.Radius, spot.Height, sin * spot.Radius)), tint, 0.02f);
@@ -847,10 +894,10 @@ public sealed unsafe class TableRenderer : IDisposable
     }
 
     // Lays something flat onto the ground that the legs stand on
-    private static Matrix4x4 Slope(Vector4 legs)
+    private static Matrix4x4 Slope(Vector4 legs, Vector3[] at)
     {
         var slope = Matrix4x4.Identity;
-        var apart = 4 * TableShapes.Legs[3]; // two pairs of legs, each twice this far from the middle
+        var apart = 2 * new Vector3(at[1].X + at[3].X, 0, 2 * at[3].Z); // two pairs of legs, each twice this far from the middle
         slope.M12 = (legs.X + legs.Z - legs.Y - legs.W) / apart.X;
         slope.M32 = (legs.X + legs.Y - legs.Z - legs.W) / apart.Z;
         slope.M42 = -(legs.X + legs.Y + legs.Z + legs.W) / 4;

@@ -15,7 +15,7 @@ public sealed record TableLook(bool Rich, Vector4 Cloth, Surface ClothMade, Vect
 }
 
 // The models, all made here. The wheel's parts have their middle at 0, 0, 0 and stand on the table's top.
-public static class TableShapes
+public static partial class TableShapes
 {
     private const float LegHeight = TopY - 0.15f;
     public const float Corner = 0.10f; // of the cloth

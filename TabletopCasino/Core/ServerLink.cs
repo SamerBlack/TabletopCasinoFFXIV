@@ -16,7 +16,7 @@ public enum LinkState { Off, Connecting, Online, Offline, NeedsUpdate }
 // what arrives waits in Messages until the plugin picks it up. A null message means the connection was lost.
 public sealed class ServerLink : IDisposable
 {
-    private const int Version = 5;
+    private const int Version = 6;
     private const int MaxMessageBytes = 256 * 1024;
     private const int TooOld = 4000; // closing code
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);

@@ -120,7 +120,8 @@ public class SoundTests
         foreach (var (name, count, _) in groups)
             Assert.Equal(count, seen[name].Count);
         Assert.Equal(26, seen.Values.SelectMany(v => v).Distinct().Count());
-        foreach (var sound in Enum.GetValues<CasinoSound>())
+        // The cards have no recordings yet: those are made from numbers
+        foreach (var sound in Enum.GetValues<CasinoSound>().Except([CasinoSound.CardSlide, CasinoSound.CardFlip, CasinoSound.YourTurn]))
         {
             var recording = files.Next(sound);
             Assert.Contains(recording, seen.Values.SelectMany(v => v));
@@ -202,8 +203,8 @@ public class SoundTests
     {
         static ChipStack Chips(string bet, int color, long amount, int below = 0) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, Pile.Of(amount * 1000), color, amount * 1000, below);
         PlayerAtTable me = new("me", 0, new() { ["red"] = Pile.Of(100_000) }, 0, null);
-        RouletteGame open = new("table", "host", default, 0, default, Phase.Open, 0, null, [], [me], true, 1000, RouletteGame.NoLimit, true, new Dictionary<string, long>(), new Dictionary<string, Claim>(), []);
-        CasinoSound[] Heard(RouletteGame before, ChipStack[] old, RouletteGame now, ChipStack[] chips) => TableSounds.Heard((before, old), now, chips, "me").Select(c => c.Sound).ToArray();
+        CasinoGame open = new("table", "host", default, 0, default, Phase.Open, 0, null, [], [me], true, 1000, CasinoGame.NoLimit, true, new Dictionary<string, long>(), new Dictionary<string, Claim>(), []);
+        CasinoSound[] Heard(CasinoGame before, ChipStack[] old, CasinoGame now, ChipStack[] chips) => TableSounds.Heard((before, old), now, chips, "me").Select(c => c.Sound).ToArray();
 
         Assert.Empty(TableSounds.Heard(null, open, [Chips("red", 0, 100)], "me"));
         Assert.Empty(Heard(open, [Chips("red", 0, 100)], open, [Chips("red", 0, 100)]));
@@ -215,7 +216,7 @@ public class SoundTests
         Assert.Equal(5, Heard(open, [], open, RouletteBets.All.Keys.Take(20).Select(b => Chips(b, 0, 10)).ToArray()).Length);
 
         var rolling = open with { Phase = Phase.Rolling };
-        RouletteGame Paying(long back) => open with { Phase = Phase.Paying, Players = [me with { Won = new(back, back > 0 ? ["red"] : []) }] };
+        CasinoGame Paying(long back) => open with { Phase = Phase.Paying, Players = [me with { Won = new(back, back > 0 ? ["red"] : []) }] };
         Assert.Equal([CasinoSound.Sweep], Heard(rolling, [Chips("red", 0, 100)], Paying(0), []));
         Assert.Equal([CasinoSound.Payout, CasinoSound.Win], Heard(rolling, [Chips("red", 0, 100)], Paying(200_000), [Chips("red", 0, 100)]));
         Assert.Empty(Heard(rolling, [], Paying(0), []));

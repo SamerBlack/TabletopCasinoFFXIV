@@ -8,7 +8,7 @@ using TabletopCasino.Core;
 
 public class ChipsAndTotalsTests
 {
-    private static RouletteGame Game(bool gil = true, long low = 1000, long high = RouletteGame.NoLimit, Dictionary<string, long>? owed = null, params PlayerAtTable[] players) =>
+    private static CasinoGame Game(bool gil = true, long low = 1000, long high = CasinoGame.NoLimit, Dictionary<string, long>? owed = null, params PlayerAtTable[] players) =>
         new("table", "host", default, 0, default, Phase.Open, 0, null, [], players, gil, low, high, true, owed ?? [], new Dictionary<string, Claim>(), []);
 
     private static PlayerAtTable Player(string id, int seat, params (string Bet, int[] Chips)[] bets) => new(id, 0, bets.ToDictionary(b => b.Bet, b => b.Chips), 0, null, seat);
@@ -33,8 +33,8 @@ public class ChipsAndTotalsTests
     {
         Assert.Equal([1000, 5000, 25_000, 50_000, 100_000, 1_000_000], ChipStack.Values(Game()));
         Assert.Equal([5000, 25_000, 50_000], ChipStack.Values(Game(low: 5000, high: 50_000)));
-        Assert.Equal([25_000, 50_000, 100_000, 1_000_000, 10_000_000, 50_000_000, 100_000_000], RouletteGame.Lows(true));
-        Assert.Equal(RouletteGame.Lows(false), ChipStack.Values(Game()));
+        Assert.Equal([25_000, 50_000, 100_000, 1_000_000, 10_000_000, 50_000_000, 100_000_000], CasinoGame.Lows(true));
+        Assert.Equal(CasinoGame.Lows(false), ChipStack.Values(Game()));
     }
 
     [Fact]
@@ -60,20 +60,20 @@ public class ChipsAndTotalsTests
     }
 }
 
-// Next to a real server, see RouletteTableTests
+// Next to a real server, see CasinoTableTests
 public sealed class GilTableTests : IDisposable
 {
     private static readonly TimeSpan Quick = TimeSpan.FromMilliseconds(50);
     private static readonly Spot Here = new(new Vector3(1, 2, 3), 0.5f, default, null);
-    private static string Server => RouletteTableTests.Server!;
+    private static string Server => CasinoTableTests.Server!;
 
     private readonly string place = Scramble.Place(1, 2, Guid.NewGuid().ToString()), alice = Scramble.Player("Alice Smith", "Ragnarok"), bob = Scramble.Player("Bob Jones", "Omega");
-    private readonly RouletteTable host = new(null, Quick), player = new(null, Quick), watcher = new(null, Quick);
+    private readonly CasinoTable host = new(null, Quick), player = new(null, Quick), watcher = new(null, Quick);
     private readonly List<PracticeGuest> guests = [];
 
     public void Dispose()
     {
-        foreach (var t in (RouletteTable[])[host, player, watcher])
+        foreach (var t in (CasinoTable[])[host, player, watcher])
             t.Dispose();
         guests.ForEach(g => g.Dispose());
     }
@@ -82,7 +82,7 @@ public sealed class GilTableTests : IDisposable
     {
         for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(8); await Task.Delay(5))
         {
-            foreach (var t in (RouletteTable[])[host, player, watcher])
+            foreach (var t in (CasinoTable[])[host, player, watcher])
                 t.Update();
             guests.ForEach(g => g.Update(Server, place));
             if (done()) return;
@@ -114,7 +114,7 @@ public sealed class GilTableTests : IDisposable
         player.Place("red", 50_000);
         player.Place("17", 5000);
         await Until(() => host.Game!.Players[0].Bets.Count == 2, "bets arrive");
-        host.Spin();
+        host.Start();
         await Until(() => host.Game!.Phase == Phase.Paying && player.Game!.Phase == Phase.Paying, "paid");
     }
 
@@ -130,7 +130,7 @@ public sealed class GilTableTests : IDisposable
         player.Place("red", 1000);
         player.Place("red", 10_000);
         player.Place("red", 1_000_000);
-        player.Spin();
+        player.Start();
         player.Close();
         Assert.Equal((0, 100_000), (player.OnTable, player.Free));
 
@@ -191,7 +191,7 @@ public sealed class GilTableTests : IDisposable
         {
             await Until(() => host.BetweenRounds && host.Game!.Players.Count == 1 && host.Game.Players[0].Bets.Count > 0, "guest bets");
             await Task.Delay(200);
-            host.Spin();
+            host.Start();
             await Until(() => host.Game!.Phase == Phase.Paying, "paid");
             owed = host.Game!.Owed.GetValueOrDefault(guest.Id);
         }
@@ -202,6 +202,31 @@ public sealed class GilTableTests : IDisposable
         await Until(() => host.Game!.Claims.Count == 0, "refused");
         host.Paid(guest.Id, all);
         await Until(() => host.Game!.Claims.Count == 0 && host.Game.Owed[guest.Id] > -all, "guest confirms");
+    }
+
+    [ServerFact]
+    public async Task Guests_play_blackjack_while_I_watch()
+    {
+        player.Connect(Server, place, bob);
+        var bank = new PracticeGuest("Bank", Quick) { Opens = Here, Blackjack = true };
+        guests.Add(bank);
+        await Until(() => bank.Table != null && player.Others.Count == 1, "guest opens a table");
+        guests.Add(new PracticeGuest("One", Quick) { Wants = bank.Table });
+        guests.Add(new PracticeGuest("Two", Quick) { Wants = bank.Table });
+        CasinoGame Game() => player.Others.Values.Single();
+        for (var decided = false; !decided;)
+            await Until(() =>
+            {
+                if (Game().Turn is { } turn)
+                {
+                    decided = true;
+                    Assert.Empty(turn.Can); // only for who decides
+                    Assert.True(Game().Dealer is { Hidden: true, Cards.Count: 1 });
+                }
+                return Game().Phase == Phase.Paying;
+            }, "they play a round");
+        Assert.All(Game().Players, p => Assert.All(p.Hands!, h => Assert.NotNull(h.Result)));
+        await Until(() => Game().Phase == Phase.Open, "the next one");
     }
 
     [ServerFact]

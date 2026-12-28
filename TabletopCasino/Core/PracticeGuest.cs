@@ -10,7 +10,7 @@ public sealed class PracticeGuest(string name, TimeSpan? firstRetry = null) : ID
 {
     private const double Thinks = 1.5, SpinsAfter = 8; // seconds
 
-    private readonly RouletteTable table = new(null, firstRetry);
+    private readonly CasinoTable table = new(null, firstRetry);
     private double busyUntil;
     private bool hadSeat, asked, leaving;
 
@@ -23,6 +23,7 @@ public sealed class PracticeGuest(string name, TimeSpan? firstRetry = null) : ID
     // Where it opens a table, when it is a host
     public Spot? Opens { get; set; }
     public bool HighRoller { get; set; }
+    public bool Blackjack { get; set; }
     // Its seat was taken away, its table is closed, or it got no seat
     public bool Done => table.Seat == null && (hadSeat || leaving || (asked && table.Asking == null));
 
@@ -32,7 +33,7 @@ public sealed class PracticeGuest(string name, TimeSpan? firstRetry = null) : ID
     public void SayPaid()
     {
         if (table.Game is { Gil: true } game && !table.IsHost && game.Owed.GetValueOrDefault(Id) is < 0 and var owed)
-            table.Paid(Id, Math.Min(-owed, RouletteTable.MostAtOnce));
+            table.Paid(Id, Math.Min(-owed, CasinoTable.MostAtOnce));
     }
 
     // As soon as the round is over
@@ -44,7 +45,7 @@ public sealed class PracticeGuest(string name, TimeSpan? firstRetry = null) : ID
         table.Connect(server, place, Id);
         table.Update();
         hadSeat |= table.Seat != null;
-        var now = RouletteTable.Now;
+        var now = CasinoTable.Now;
         if (now < busyUntil)
             return;
         busyUntil = now + (firstRetry == null ? Thinks : 0.05);
@@ -53,7 +54,7 @@ public sealed class PracticeGuest(string name, TimeSpan? firstRetry = null) : ID
         if (table.Seat == null)
         {
             if (Opens is { } spot && !hadSeat)
-                table.Open(spot, true, RouletteGame.Lows(HighRoller)[0], highRoller: HighRoller);
+                table.Open(spot, true, CasinoGame.Lows(HighRoller)[0], highRoller: HighRoller, blackjack: Blackjack);
             else if (Wants != null && !hadSeat)
             {
                 table.Join(Wants);
@@ -80,11 +81,22 @@ public sealed class PracticeGuest(string name, TimeSpan? firstRetry = null) : ID
             foreach (var asking in game.Asks)
                 table.Answer(asking, true);
             if (game.Players.Any(p => p.Bets.Count > 0) && now - game.PhaseBegan > (firstRetry == null ? SpinsAfter : 0))
-                table.Spin();
+                table.Start();
+        }
+        else if (table.Choices.Count > 0)
+        {
+            var hand = table.Me!.Hands![game.Turn!.Hand].Cards;
+            table.Act(Cards.Advice(hand, game.Dealer!.Cards[0], table.Choices));
         }
         else if (table.CanBet && table.Bets.Count == 0)
         {
             var values = ChipStack.Values(game);
+            if (game.Blackjack)
+            {
+                for (var (chip, i) = (values[Random.Shared.Next((values.Count + 1) / 2)], Random.Shared.Next(1, 4)); i > 0; i--)
+                    table.Place(BlackjackLayout.Spot, chip);
+                return;
+            }
             var bets = RouletteBets.All.Keys.ToArray();
             foreach (var bet in Random.Shared.GetItems(bets, 3))
                 table.Place(bet, values[Random.Shared.Next((values.Count + 1) / 2)]);

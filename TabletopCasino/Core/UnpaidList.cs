@@ -19,7 +19,7 @@ public static class UnpaidList
     public const string NoName = "Unknown player";
 
     // Brings the list in line with a table. Returns whether something changed, so it can be saved.
-    public static bool Update(List<Unpaid> list, RouletteGame game, string me, Func<string, string?> nameOf, DateTime now)
+    public static bool Update(List<Unpaid> list, CasinoGame game, string me, Func<string, string?> nameOf, DateTime now)
     {
         if (!game.Gil)
             return false;

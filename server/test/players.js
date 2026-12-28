@@ -9,8 +9,8 @@ export const pile = (amount) => [5, 4, 3, 2, 1, 0].reduce((chips, i) => { chips[
 export const piles = (bets) => Object.fromEntries(Object.entries(bets).map(([name, amount]) => [name, pile(amount)]));
 
 export const newId = () => randomBytes(16).toString("base64url");
-export const CHIPS = { kind: "chips", style: "classic", visible: true };
-export const GIL = { kind: "gil", style: "classic", low: 1000, high: 100000, visible: true };
+export const CHIPS = { game: "roulette", kind: "chips", style: "classic", visible: true };
+export const GIL = { game: "roulette", kind: "gil", style: "classic", low: 1000, high: 100000, visible: true };
 export const SPOT = { position: [1.5, 0, -20.25], rotation: 0.5, legs: [0, 0.1, 0, 0.2] };
 
 // A connected add-on. until() gives the next message that fits and drops the ones before it.
@@ -52,7 +52,7 @@ export async function connect(server, place, options = {}) {
     close: () => { socket.close(); return closed; },
   };
   if (options.hello !== false) {
-    me.send("hello", { version: 5, player: me.id, watch: options.watch ?? true });
+    me.send("hello", { version: 6, player: me.id, watch: options.watch ?? true });
     await me.until("welcome");
   }
   return me;

@@ -1,14 +1,15 @@
 // Tabletop Casino server: runs the tables of the players in one place, and is the only referee.
 // Players and places arrive scrambled, so it never holds a character's name. The messages are in PROTOCOL.md.
 import { DurableObject } from "cloudflare:workers";
+import * as blackjack from "./blackjack.js";
 import { BETS, VALUES, draw, settle, worth } from "./roulette.js";
 
-const VERSION = 5;
+const VERSION = 6;
 const MAX_MESSAGE = 16384;
 const MAX_PER_SECOND = 10;
 const MAX_CONNECTED = 500;
 const MAX_TABLES = 50;
-const SEATS = 8;
+const SEATS = { roulette: 8, blackjack: 5 };
 const MAX_ASKS_PER_MINUTE = 5;
 const MAX_BET = 999_999_999; // as much gil as a character can carry
 const MOST_ON_SPOT = 1_000_000_000_000; // play chips can win more than any character carries. Far below where numbers lose digits
@@ -20,7 +21,8 @@ const MINUTE = 60_000;
 const ASK_TIME = MINUTE;
 const AWAY_TIME = 5 * MINUTE;
 const CHECK_TIME = 60 * MINUTE; // so a table is noticed as left even if a server restart cut everyone off
-const LASTS = { closing: 5000, rolling: 13000, paying: 4000 }; // "open" lasts until the host presses Spin
+// "open" lasts until the host presses Spin or Deal. The add-on shows cards at the same pace: every one dealt takes CARD, every one the dealer draws DRAWN.
+const CLOSING = 5000, ROLLING = 13000, PAYING = { roulette: 4000, blackjack: 5000 }, TURN = 30_000, AWAY_TURN = 8000, CARD = 350, DRAWN = 900;
 
 const ID = /^[A-Za-z0-9_-]{22}$/;
 const PLACE = /^\/place\/([A-Za-z0-9_-]{22})\/live$/;
@@ -35,8 +37,8 @@ const isSpot = (m) => Array.isArray(m.position) && m.position.length === 3 && m.
   && Array.isArray(m.legs) && m.legs.length === 4 && m.legs.every((l) => isNumber(l) && l >= 0 && l <= 1);
 const isPile = (chips) => Array.isArray(chips) && chips.length === VALUES.length && chips.every((count) => isWhole(count, 0, MOST_ON_SPOT))
   && worth(chips) > 0 && worth(chips) <= MOST_ON_SPOT;
-const isBets = (bets) => bets !== null && typeof bets === "object" && !Array.isArray(bets)
-  && Object.entries(bets).every(([name, chips]) => BETS.has(name) && isPile(chips));
+const isBets = (bets, game) => bets !== null && typeof bets === "object" && !Array.isArray(bets)
+  && Object.entries(bets).every(([name, chips]) => (game === "roulette" ? BETS.has(name) : name === blackjack.SPOT) && isPile(chips));
 const amounts = (bets) => Object.fromEntries(Object.entries(bets).map(([name, chips]) => [name, worth(chips)]));
 const total = (bets) => Object.values(bets).reduce((sum, chips) => sum + worth(chips), 0);
 
@@ -63,7 +65,7 @@ export class Place extends DurableObject {
     this.speedup = Number(env.SPEEDUP) || 1; // only the tests set this
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
-      for (const [key, value] of await ctx.storage.list({ prefix: "table5:" })) this.tables.set(key.slice(7), value);
+      for (const [key, value] of await ctx.storage.list({ prefix: "table6:" })) this.tables.set(key.slice(7), value);
     });
   }
 
@@ -125,7 +127,7 @@ export class Place extends DurableObject {
 
   save(id, table) {
     this.tables.set(id, table);
-    this.ctx.storage.put(`table5:${id}`, table);
+    this.ctx.storage.put(`table6:${id}`, table);
   }
 
   // Saves a table and shows it to everyone who may see it. listed: something changed that people who can't watch see too
@@ -147,17 +149,19 @@ export class Place extends DurableObject {
     for (const [socket, me] of this.people()) if (me.table === id && me.player === player && player !== table.host) send(socket, this.view(id, table, me));
   }
 
-  // What this one person may know
+  // What this one person may know. The dealer's hidden card and what is left of the cards must never be in here.
   view(id, table, me) {
     const seated = me.table === id, host = seated && me.player === table.host, watching = seated || table.visible;
     const forTheTwo = (byPlayer) => Object.fromEntries(Object.entries(byPlayer).filter(([player]) => host || (seated && player === me.player)));
     return {
-      type: "table", id, host: table.host, kind: table.kind, style: table.style, low: table.low, high: table.high, visible: table.visible,
+      type: "table", id, host: table.host, game: table.game, kind: table.kind, style: table.style, low: table.low, high: table.high, visible: table.visible,
       position: table.position, rotation: table.rotation, legs: table.legs, seated,
       phase: watching ? table.phase : "open", elapsed: watching ? Math.max(0, Math.round((Date.now() - table.since) * this.speedup)) : 0,
       result: watching ? table.result : null, last: watching ? table.last : [],
-      players: !watching ? [] : Object.entries(table.players).map(([player, { seat, bets, won, chips, count }]) =>
-        ({ player, seat, bets, won, ...(seated && player === me.player ? { chips, count } : {}) })),
+      players: !watching ? [] : Object.entries(table.players).map(([player, { seat, bets, won, hands, chips, count }]) =>
+        ({ player, seat, bets, won, hands: hands.map(({ cards, bet, result }) => ({ cards, bet, result })), ...(seated && player === me.player ? { chips, count } : {}) })),
+      dealer: watching && table.dealer ? { cards: table.shown ? table.dealer : table.dealer.slice(0, 1), hidden: !table.shown } : null,
+      turn: watching && table.turn ? { ...table.turn, can: seated && me.player === table.turn.player ? blackjack.can(table) : [] } : null,
       owed: forTheTwo(table.owed),
       claims: Object.fromEntries(Object.entries(forTheTwo(table.claims)).map(([player, { by, amount }]) => [player, { by, amount }])),
       asks: host ? Object.entries(table.asks).filter(([, ask]) => !ask.dead).map(([player]) => player) : [],
@@ -167,7 +171,7 @@ export class Place extends DurableObject {
   remove(id) {
     const table = this.tables.get(id);
     this.tables.delete(id);
-    this.ctx.storage.delete(`table5:${id}`);
+    this.ctx.storage.delete(`table6:${id}`);
     for (const player of Object.keys(table.asks)) this.unanswered(id, player);
     for (const [socket, me] of this.people()) {
       if (me.table === id) socket.serializeAttachment({ ...me, table: null });
@@ -179,7 +183,7 @@ export class Place extends DurableObject {
   // Gives a player a seat. The total from an earlier visit is still there.
   seat(id, table, player, key, sockets) {
     const taken = Object.values(table.players).map((p) => p.seat);
-    table.players[player] = { key, seat: [...Array(SEATS).keys()].find((n) => !taken.includes(n)), chips: START_CHIPS[table.style], bets: {}, count: 0, won: null, away: null };
+    table.players[player] = { key, seat: [...Array(SEATS[table.game]).keys()].find((n) => !taken.includes(n)), chips: START_CHIPS[table.style], bets: {}, hands: [], count: 0, won: null, away: null };
     this.sitDown(id, key, sockets);
   }
 
@@ -254,32 +258,74 @@ export class Place extends DurableObject {
 
   // Time
 
-  phaseEnds(table) { return Object.hasOwn(LASTS, table.phase) ? table.since + LASTS[table.phase] / this.speedup : null; }
+  phaseEnds(table) {
+    if (table.lasts === null) return null;
+    const ends = table.since + table.lasts / this.speedup, away = table.turn && table.players[table.turn.player].away;
+    // Nobody waits long for someone who isn't there
+    return away ? Math.min(ends, Math.max(away, table.since) + AWAY_TURN / this.speedup) : ends;
+  }
+
+  // lasts: null when it goes on until someone does something
+  begin(table, phase, lasts = null) { [table.phase, table.since, table.lasts] = [phase, Date.now(), lasts]; }
 
   // Goes on to the next part of the round when it is time
   advance(id, table) {
     const ends = this.phaseEnds(table);
     if (ends === null || ends > Date.now()) return;
-    const players = Object.entries(table.players);
-    if (table.phase === "closing") {
-      table.phase = "rolling";
+    if (table.phase === "paying") this.nextRound(table);
+    else if (table.game === "blackjack") this.goOn(table);
+    else if (table.phase === "closing") {
       table.result = draw(); // only now that nobody can bet any more
-    } else if (table.phase === "rolling") {
-      table.phase = "paying";
-      for (const [player, p] of players) {
-        p.won = settle(amounts(p.bets), table.result);
-        const gain = p.won.back - total(p.bets);
-        if (table.kind === "chips") p.chips += gain;
-        else if (gain !== 0) table.owed[player] = (table.owed[player] ?? 0) + gain;
+      this.begin(table, "rolling", ROLLING);
+    } else {
+      for (const [player, p] of Object.entries(table.players)) {
+        const won = settle(amounts(p.bets), table.result);
+        this.pay(table, player, won, total(p.bets));
       }
       table.last = [table.result, ...table.last].slice(0, REMEMBERED);
       table.result = null;
-    } else {
-      table.phase = "open";
-      for (const [, p] of players) [p.bets, p.won] = [{}, null];
+      this.begin(table, "paying", PAYING.roulette);
     }
-    table.since = Date.now();
     this.changed(id, table);
+  }
+
+  pay(table, player, won, bet) {
+    const p = table.players[player], gain = won.back - bet;
+    p.won = won;
+    if (table.kind === "chips") p.chips += gain;
+    else if (gain !== 0) table.owed[player] = (table.owed[player] ?? 0) + gain;
+  }
+
+  nextRound(table) {
+    for (const p of Object.values(table.players)) [p.bets, p.hands, p.won] = [{}, [], null];
+    [table.dealer, table.shoe, table.turn, table.shown] = [null, null, null, false];
+    this.begin(table, "open");
+  }
+
+  // Blackjack: bets, cards for everyone, decisions one after the other, the dealer's cards, and paying
+  goOn(table) {
+    if (table.phase === "closing") {
+      const playing = Object.values(table.players).filter((p) => total(p.bets) > 0).length;
+      if (playing === 0) return this.nextRound(table);
+      blackjack.deal(table);
+      this.begin(table, "dealing", 2 * (playing + 1) * CARD + 900);
+    } else if (table.phase === "dealer") {
+      for (const [player, p] of Object.entries(table.players)) {
+        const back = blackjack.settle(p, table.dealer);
+        this.pay(table, player, { back, bets: [] }, blackjack.staked(p));
+      }
+      this.begin(table, "paying", PAYING.blackjack);
+    } else {
+      if (table.phase === "playing") blackjack.act(table, "stand"); // the time is up
+      this.askNext(table);
+    }
+  }
+
+  askNext(table) {
+    // With a blackjack the dealer doesn't let anyone play
+    if (!blackjack.dealerHasBlackjack(table) && blackjack.nextTurn(table)) return this.begin(table, "playing", TURN);
+    table.turn = null;
+    this.begin(table, "dealer", 1700 + blackjack.playDealer(table) * DRAWN);
   }
 
   // One alarm covers whatever is due first
@@ -336,15 +382,15 @@ const actions = {
 
   open(socket, m, me) {
     const gil = m.kind === "gil";
-    need(isSpot(m) && isBool(m.visible) && (gil || m.kind === "chips") && Object.hasOwn(LOWEST, m.style), "message");
+    need(isSpot(m) && isBool(m.visible) && typeof m.game === "string" && Object.hasOwn(SEATS, m.game) && (gil || m.kind === "chips") && Object.hasOwn(LOWEST, m.style), "message");
     need(!gil || (VALUES.includes(m.low) && m.low >= LOWEST[m.style] && m.low <= HIGHEST[m.style] && isWhole(m.high, m.low, MAX_BET)), "message");
     need(!this.hasSeat(me.player), "playing");
     need(this.tables.size < MAX_TABLES, "full");
     const [id, key] = [newId(), newId()];
     const table = {
-      host: me.player, key, kind: m.kind, style: m.style, low: gil ? m.low : LOWEST[m.style], high: gil ? m.high : null, visible: m.visible,
+      host: me.player, key, game: m.game, kind: m.kind, style: m.style, low: gil ? m.low : LOWEST[m.style], high: gil ? m.high : null, visible: m.visible,
       position: m.position, rotation: m.rotation, legs: m.legs,
-      phase: "open", since: Date.now(), result: null, last: [], away: null, players: {}, owed: {}, claims: {}, asks: {},
+      phase: "open", since: Date.now(), lasts: null, result: null, last: [], dealer: null, shown: false, shoe: null, turn: null, steps: 0, away: null, players: {}, owed: {}, claims: {}, asks: {},
     };
     // At a gil table the host is the bank, so they don't play
     if (gil) this.sitDown(id, key, [socket]);
@@ -369,7 +415,7 @@ const actions = {
     const table = this.tables.get(m.table);
     need(table, "table");
     need(!this.hasSeat(me.player), "playing");
-    need(Object.keys(table.players).length < SEATS, "full");
+    need(Object.keys(table.players).length < SEATS[table.game], "full");
     const minuteAgo = Date.now() - MINUTE;
     me.asked = me.asked.filter((t) => t > minuteAgo);
     need(me.asked.length < MAX_ASKS_PER_MINUTE, "slow");
@@ -396,7 +442,7 @@ const actions = {
       table.asks[m.player].dead = true; // it only runs out, so the other can't tell
       return this.tellHost(id, table);
     }
-    need(Object.keys(table.players).length < SEATS, "full");
+    need(Object.keys(table.players).length < SEATS[table.game], "full");
     const sockets = this.people().filter(([, who]) => who.player === m.player && who.table === null).map(([s]) => s);
     delete table.asks[m.player];
     if (sockets.length && !this.hasSeat(m.player)) this.seat(id, table, m.player, newId(), sockets);
@@ -431,7 +477,7 @@ const actions = {
     const [id, table] = this.at(me, m);
     need(Object.hasOwn(table.players, me.player), "seat");
     const player = table.players[me.player];
-    need(isBets(m.bets) && Number.isSafeInteger(m.count), "message");
+    need(isBets(m.bets, table.game) && Number.isSafeInteger(m.count), "message");
     need(table.phase === "open" || table.phase === "closing", "closed");
     need(Object.values(m.bets).every((chips) => chips.every((count, i) => count === 0 || (VALUES[i] >= table.low && VALUES[i] <= HIGHEST[table.style]))), "limits");
     if (table.kind === "gil") need(total(m.bets) <= table.high, "limits");
@@ -442,8 +488,31 @@ const actions = {
 
   spin(socket, m, me) {
     const [id, table] = this.hosted(me, m);
+    need(table.game === "roulette", "message");
     need(table.phase === "open", "closed");
-    [table.phase, table.since] = ["closing", Date.now()];
+    this.begin(table, "closing", CLOSING);
+    this.changed(id, table);
+  },
+
+  deal(socket, m, me) {
+    const [id, table] = this.hosted(me, m);
+    need(table.game === "blackjack", "message");
+    need(table.phase === "open", "closed");
+    const players = Object.values(table.players);
+    need(players.some((p) => total(p.bets) > 0), "bets");
+    // Alone at the table, there is nobody to wait for
+    this.begin(table, "closing", players.length === 1 && Object.hasOwn(table.players, table.host) ? 0 : CLOSING);
+    if (table.lasts === 0) this.advance(id, table);
+    else this.changed(id, table);
+  },
+
+  act(socket, m, me) {
+    const [id, table] = this.at(me, m);
+    need(typeof m.do === "string" && Number.isSafeInteger(m.step), "message");
+    need(table.turn?.player === me.player && table.turn.step === m.step, "turn");
+    need(blackjack.can(table).includes(m.do), "turn");
+    blackjack.act(table, m.do);
+    this.askNext(table);
     this.changed(id, table);
   },
 

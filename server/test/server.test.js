@@ -14,7 +14,7 @@ describe("tables", { concurrency: true }, () => {
     assert.ok(elapsed < 1000);
     assert.deepEqual(table, {
       type: "table", id: p.table, host: p.id, ...CHIPS, low: 1000, high: null, ...SPOT, seated: true, phase: "open", result: null, last: [],
-      players: [{ player: p.id, seat: 0, chips: 100_000_000, bets: {}, count: 0, won: null }], owed: {}, claims: {}, asks: [],
+      players: [{ player: p.id, seat: 0, chips: 100_000_000, bets: {}, hands: [], count: 0, won: null }], dealer: null, turn: null, owed: {}, claims: {}, asks: [],
     });
     await p.no("open", { ...SPOT, ...CHIPS }, "playing");
   });
@@ -106,7 +106,7 @@ describe("rough treatment", { concurrency: true }, () => {
     p.raw("not json");
     assert.equal((await p.until("no")).reason, "message");
     await p.no("toString", {}, "message");
-    await p.no("hello", { version: 5, player: "Alice", watch: true }, "message");
+    await p.no("hello", { version: 6, player: "Alice", watch: true }, "message");
   });
 
   test("old versions are told so", async () => {

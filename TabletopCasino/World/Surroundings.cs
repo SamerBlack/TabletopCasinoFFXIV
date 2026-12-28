@@ -40,9 +40,9 @@ public static class Surroundings
     // Who is in sight. Call every frame.
     public static void Look()
     {
-        if (RouletteTable.Now - lookedAt < LookEvery)
+        if (CasinoTable.Now - lookedAt < LookEvery)
             return;
-        lookedAt = RouletteTable.Now;
+        lookedAt = CasinoTable.Now;
         Here.Clear();
         foreach (var player in Plugin.ObjectTable.OfType<IPlayerCharacter>())
         {
@@ -78,7 +78,7 @@ public static class Surroundings
     }
 
     // Room for a table in front of the player
-    public static Spot FindSpot(IPlayerCharacter me) => Placement.Find(me.Position, me.Rotation, Ground, Blocked);
+    public static Spot FindSpot(IPlayerCharacter me, bool blackjack) => Placement.Find(me.Position, me.Rotation, Ground, Blocked, blackjack);
 
     private static float? Ground(Vector3 from, float reach) =>
         BGCollisionModule.RaycastMaterialFilter(from, -Vector3.UnitY, out var hit, reach) ? hit.Point.Y : null;

@@ -55,9 +55,12 @@ public sealed class Mesh
     }
 
     // An outline (distance outwards, height) led around a rectangle with round corners. halfX, halfZ and corner are for distance 0.
-    public void Around(float halfX, float halfZ, float corner, ReadOnlySpan<Vector2> outline, Vector4 color, Surface surface)
+    public void Around(float halfX, float halfZ, float corner, ReadOnlySpan<Vector2> outline, Vector4 color, Surface surface) => Around(RoundedCorners(halfX, halfZ, corner), outline, color, surface);
+
+    // The same around any path. length: how long the path counts for patterns, 1 for that of the roulette table
+    public void Around(List<(Vector2 At, Vector2 Way)> path, ReadOnlySpan<Vector2> outline, Vector4 color, Surface surface, float length = 1)
     {
-        var (path, normals) = (RoundedCorners(halfX, halfZ, corner), Normals(outline));
+        var normals = Normals(outline);
         var (around, across) = (Lengths([.. path.Select(p => p.At), path[0].At]), Lengths(outline));
         for (var part = 0; part < normals.Length; part++)
         {
@@ -71,16 +74,18 @@ public sealed class Mesh
                 var made = surface == Surface.Plank && MathF.Abs(along.Y) > MathF.Abs(along.X) ? Surface.Beam : surface;
                 foreach (var (at, way, u) in (ReadOnlySpan<(Vector2, Vector2, float)>)[(a.At, a.Way, around[i]), (b.At, b.Way, around[i + 1])])
                     foreach (var (point, normal, v) in (ReadOnlySpan<(Vector2, Vector2, float)>)[(outline[part], low, across[part]), (outline[part + 1], high, across[part + 1])])
-                        Vertices.Add(new Vertex(new(at.X + way.X * point.X, point.Y, at.Y + way.Y * point.X), new(way.X * normal.X, normal.Y, way.Y * normal.X), color, made, new Vector2(u / around[^1], v / across[^1])));
+                        Vertices.Add(new Vertex(new(at.X + way.X * point.X, point.Y, at.Y + way.Y * point.X), new(way.X * normal.X, normal.Y, way.Y * normal.X), color, made, new Vector2(u / around[^1] * length, v / across[^1])));
                 Indices.AddRange([first, first + 1, first + 3, first, first + 3, first + 2]);
             }
         }
     }
 
     // A flat rectangle with round corners
-    public void Sheet(float halfX, float halfZ, float corner, float height, Vector3 normal, Vector4 color, Surface surface)
+    public void Sheet(float halfX, float halfZ, float corner, float height, Vector3 normal, Vector4 color, Surface surface) => Sheet(RoundedCorners(halfX, halfZ, corner), height, normal, color, surface);
+
+    // Any flat shape without dents that has 0, 0 inside
+    public void Sheet(List<(Vector2 At, Vector2 Way)> path, float height, Vector3 normal, Vector4 color, Surface surface)
     {
-        var path = RoundedCorners(halfX, halfZ, corner);
         var first = Vertices.Count;
         Vertices.Add(new Vertex(new(0, height, 0), normal, color, surface));
         foreach (var (at, _) in path)
@@ -89,8 +94,38 @@ public sealed class Mesh
             Indices.AddRange([first, first + 1 + i, first + 1 + (i + 1) % path.Count]);
     }
 
+    // A half circle whose straight side is at the given z, and the middle of the circle on it. Both corners are round.
+    public static List<(Vector2 At, Vector2 Way)> HalfRound(float radius, float straight, float corner)
+    {
+        const int around = 72, steps = 10;
+        var aside = MathF.Sqrt((radius - corner) * (radius - corner) - corner * corner);
+        var from = MathF.Atan2(corner, aside);
+        var path = new List<(Vector2, Vector2)>();
+        void Arc(Vector2 middle, float size, float start, float end, int parts)
+        {
+            for (var i = 0; i <= parts; i++)
+            {
+                var (sin, cos) = MathF.SinCos(float.Lerp(start, end, i / (float)parts));
+                path.Add((middle + size * new Vector2(cos, sin), new Vector2(cos, sin)));
+            }
+        }
+        Arc(new Vector2(0, straight), radius, from, MathF.PI - from, around);
+        Arc(new Vector2(-aside, straight + corner), corner, MathF.PI - from, 1.5f * MathF.PI, steps);
+        Arc(new Vector2(aside, straight + corner), corner, 1.5f * MathF.PI, MathF.Tau + from, steps);
+        return path;
+    }
+
+    public void Add(Mesh other, Vector3 at)
+    {
+        var first = Vertices.Count;
+        foreach (var vertex in other.Vertices)
+            Vertices.Add(vertex with { Position = vertex.Position + at });
+        foreach (var index in other.Indices)
+            Indices.Add(first + index);
+    }
+
     // Points along the edge (x, z), each with the way outwards
-    private static List<(Vector2 At, Vector2 Way)> RoundedCorners(float halfX, float halfZ, float corner)
+    public static List<(Vector2 At, Vector2 Way)> RoundedCorners(float halfX, float halfZ, float corner)
     {
         const int steps = 10;
         var path = new List<(Vector2, Vector2)>();

@@ -11,19 +11,19 @@ public sealed class ServerFactAttribute : FactAttribute
 {
     public ServerFactAttribute()
     {
-        if (RouletteTableTests.Server == null)
+        if (CasinoTableTests.Server == null)
             Skip = "Needs the server: run 'npm run test:plugin' in the server folder";
     }
 }
 
-public sealed class RouletteTableTests : IDisposable
+public sealed class CasinoTableTests : IDisposable
 {
     public static string? Server => Environment.GetEnvironmentVariable("CASINO_TEST_SERVER");
 
     private static readonly Spot Here = new(new Vector3(1, 2, 3), 0.5f, new Vector4(0, 0.1f, 0, 0.2f), null);
 
     private readonly string place = Scramble.Place(1, 2, Guid.NewGuid().ToString()), alice = Scramble.Player("Alice Smith", "Ragnarok");
-    private RouletteTable table = new(null, TimeSpan.FromMilliseconds(50));
+    private CasinoTable table = new(null, TimeSpan.FromMilliseconds(50));
 
     public void Dispose() => table.Dispose();
 
@@ -60,7 +60,7 @@ public sealed class RouletteTableTests : IDisposable
             table.Place($"{n}", 1000);
         table.Place("red", 100_000);
         Assert.Equal((137_000, 99_863_000), (table.OnTable, table.Free));
-        table.Spin(); // the bets go along, although they weren't sent yet
+        table.Start(); // the bets go along, although they weren't sent yet
 
         await Until(() => table.Game!.Phase == Phase.Rolling, "rolling");
         Assert.Equal(38, table.Me!.Bets.Count);
@@ -68,7 +68,7 @@ public sealed class RouletteTableTests : IDisposable
         table.Place("17", 1000);
         Assert.Equal(137_000, table.OnTable);
         var (start, result) = table.Game!.Spin!.Value;
-        Assert.InRange(RouletteTable.Now - start, 0, 1);
+        Assert.InRange(CasinoTable.Now - start, 0, 1);
         Assert.Null(table.Outcome);
         Assert.Empty(table.Game.Last);
 
@@ -87,6 +87,57 @@ public sealed class RouletteTableTests : IDisposable
         table.Undo();
         Assert.Equal(0, table.OnTable);
         await Until(() => Has(), "taken back");
+    }
+
+    // Alone at the table, without waiting for other bets
+    [ServerFact]
+    public async Task Blackjack_with_play_chips()
+    {
+        table.Connect(Server!, place, alice);
+        await Until(() => table.CanOpen, "online");
+        table.Open(Here, blackjack: true);
+        await Until(() => table.Ready, "table opens");
+        Assert.Equal((true, 5, false), (table.Game!.Blackjack, table.Game.Seats, table.CanDeal));
+        table.Place(BlackjackLayout.Spot, 25_000);
+        Assert.True(table.CanDeal);
+        var (chips, played, doubled) = (100_000_000L, 0, 0);
+        for (var round = 0; round < 40 && (played < 3 || doubled == 0); round++)
+        {
+            table.Start(); // the bet goes along, although it wasn't sent yet
+            await Until(() => table.Game!.Phase == Phase.Dealing, "dealt");
+            Assert.True(table.Game!.Dealer is { Hidden: true, Cards.Count: 1 });
+            Assert.Equal((2, false, 0), (table.Me!.Hands!.Single().Cards.Count, table.CanBet, table.Choices.Count));
+            await Until(() =>
+            {
+                if (table.Choices.Count > 0)
+                {
+                    played++;
+                    Assert.True(table.Game!.Dealer!.Hidden);
+                    var choice = table.Choices.Contains("split") ? "split" : table.Choices.Contains("double") ? "double" : "stand";
+                    doubled += choice == "double" ? 1 : 0;
+                    table.Act("fly"); // no such thing
+                    table.Act(choice);
+                    Assert.Empty(table.Choices); // not twice
+                }
+                return table.Game!.Phase == Phase.Paying;
+            }, "played");
+            var (hands, dealer) = (table.Me!.Hands!, table.Game!.Dealer!);
+            Assert.False(dealer.Hidden);
+            Assert.All(hands, h => Assert.NotNull(h.Result));
+            Assert.Equal(hands.Sum(h => Pile.Amount(h.Bet)), table.Me.Staked);
+            var net = hands.Sum(h => Pile.Amount(h.Bet) * h.Result switch { "win" => 1, "blackjack" => 1.5, "push" => 0, _ => -1 });
+            Assert.Equal((null, (long)net), table.Outcome);
+            Assert.Equal(chips += (long)net, table.Free);
+            // Window and server count alike
+            Assert.All(hands, h => Assert.Equal(Cards.Total(h.Cards).Sum > 21, h.Result == "bust"));
+            Assert.All(hands.Where(h => h.Result == "win"), h => Assert.True(Cards.Total(dealer.Cards).Sum is > 21 and var _ || Cards.Total(h.Cards).Sum > Cards.Total(dealer.Cards).Sum));
+            await Until(() => table.Game!.Phase == Phase.Open, "next round");
+            Assert.Null(table.Game!.Dealer);
+            Assert.NotNull(table.Outcome);
+            table.Repeat();
+            Assert.Equal(25_000, table.OnTable); // what was bet, not what was doubled
+        }
+        Assert.True(doubled > 0);
     }
 
     [ServerFact]
@@ -134,7 +185,7 @@ public sealed class RouletteTableTests : IDisposable
         foreach (var bet in RouletteBets.All.Values)
             table.Place(bet.Name, 1000);
         await Until(() => table.Me!.Bets.Count == 157, "all of them");
-        table.Spin();
+        table.Start();
         await Until(() => table.Game!.Phase == Phase.Paying, "paid");
         var number = table.Game!.Last[0];
         var won = RouletteBets.All.Values.Where(b => b.Numbers.Contains(number)).ToList();
@@ -150,7 +201,7 @@ public sealed class RouletteTableTests : IDisposable
         await Until(() => Has(("17", 5000)), "bet arrives");
         var seat = table.Seat;
         table.Dispose();
-        table = new RouletteTable(seat, TimeSpan.FromMilliseconds(50));
+        table = new CasinoTable(seat, TimeSpan.FromMilliseconds(50));
         Assert.True(table.Elsewhere);
         table.Connect(Server!, place, alice);
         await Until(() => table.Ready, "back at the table");
@@ -188,7 +239,7 @@ public sealed class RouletteTableTests : IDisposable
         await Until(() => table.Ready, "a new one");
 
         // The seat was lost on this side only
-        using var other = new RouletteTable(null, TimeSpan.FromMilliseconds(50));
+        using var other = new CasinoTable(null, TimeSpan.FromMilliseconds(50));
         other.Connect(Server!, place, alice);
         await Until(() => { other.Update(); return other.CanOpen; }, "online");
         other.Open(Here);
@@ -199,7 +250,7 @@ public sealed class RouletteTableTests : IDisposable
     public async Task A_seat_that_is_gone_is_forgotten()
     {
         table.Dispose();
-        table = new RouletteTable(new Seat { Player = alice, Place = place, Table = alice, Key = alice }, TimeSpan.FromMilliseconds(50));
+        table = new CasinoTable(new Seat { Player = alice, Place = place, Table = alice, Key = alice }, TimeSpan.FromMilliseconds(50));
         table.Connect(Server!, place, alice);
         await Until(() => table.Seat == null, "forgotten");
         Assert.NotNull(table.Notice);
@@ -210,11 +261,11 @@ public sealed class RouletteTableTests : IDisposable
     public async Task Without_a_server_it_keeps_trying_and_can_be_closed()
     {
         table.Dispose();
-        table = new RouletteTable(new Seat { Player = alice, Place = place, Table = alice, Key = alice }, TimeSpan.FromMilliseconds(50));
+        table = new CasinoTable(new Seat { Player = alice, Place = place, Table = alice, Key = alice }, TimeSpan.FromMilliseconds(50));
         table.Connect("http://127.0.0.1:1", place, alice);
         await Until(() => table.State == LinkState.Offline, "offline");
         table.Open(Here);
-        table.Spin();
+        table.Start();
         table.Place("17", 1000);
         table.Close();
         Assert.Null(table.Seat);

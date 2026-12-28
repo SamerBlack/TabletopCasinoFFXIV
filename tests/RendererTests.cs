@@ -142,6 +142,42 @@ public sealed unsafe class RendererTests : IDisposable
         Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.2f, 1.1f, 1.0f), Spot(0.3f, 0.53f, 0)) }), "royal-seat.bmp");
     }
 
+    // A round in the middle, on both designs. The cards show what they are, and the hidden one its back.
+    [Fact]
+    public void Blackjack_table()
+    {
+        PlayerAtTable Player(int seat, params (int[] Cards, int[] Bet, string? Result)[] hands) => new($"{seat}", 0, [], 0, null, seat, [.. hands.Select(h => new CardHand([.. h.Cards], [.. h.Bet, .. new int[9 - h.Bet.Length]], h.Result))]);
+        var game = BlackjackTests.Game(Phase.Playing, 0, new DealerHand([24], true),
+            Player(0, ([0, 25], [0, 3], null)), Player(1, ([34, 5, 14], [4, 2], null)), Player(2, ([7, 3], [0, 0, 2], null), ([20, 38, 45], [0, 0, 2], null)), Player(3, ([12, 50], [0, 0, 0, 0, 5], null)), Player(4, ([28, 30, 1, 40], [0, 0, 0, 3], null)));
+        var moving = new MovingCards();
+        moving.Update(game, 100);
+        void Shoot(string name, Vector3 from, Vector3 to) => Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(from, to) }), name + ".bmp");
+        foreach (var rich in (bool[])[false, true])
+        {
+            var n = rich ? "blackjack-royal" : "blackjack";
+            table = [new PlacedTable(new Vector3(100, 5, -40), 0.4f, Chips: ChipStack.Of(game, "", new System.Collections.Generic.Dictionary<string, int[]>()), HighRoller: rich, Blackjack: true, Cards: moving.Poses(100))];
+            Shoot(n, Spot(0, 1.9f, 2.1f), Spot(0, 0.4f, 0));
+            Shoot(n + "-seat", Spot(0, 1.25f, 0.95f), Spot(0, 0.5f, -0.05f));
+            Shoot(n + "-dealer", Spot(0.9f, 1.15f, -1.2f), Spot(0.35f, 0.5f, -0.3f));
+            Shoot(n + "-side", Spot(-0.7f, 0.75f, 1.6f), Spot(-0.1f, 0.42f, 0.3f));
+            Shoot(n + "-cards", Spot(-0.05f, 0.95f, 0.45f), Spot(-0.05f, 0.53f, 0.13f));
+            table = [table[0] with { Position = Vector3.Zero, Rotation = 0 }];
+            var view = TopView.At(Phase.Playing, 0, true);
+            var picture = Draw(view.Scene(1200, 545));
+            Save(picture, n + "-window.bmp");
+            // The middle of a card: ivory next to its suit, and the back of the hidden one is dark
+            (int R, int G, int B) At(Vector2 spot)
+            {
+                var p = (spot - view.Middle) / view.Width * 1200 + new Vector2(600, 272.5f);
+                var i = ((int)p.Y * 1200 + (int)p.X) * 4;
+                return (picture.Rgba[i], picture.Rgba[i + 1], picture.Rgba[i + 2]);
+            }
+            var shown = At(BlackjackLayout.DealerCard(0, 2) + new Vector2(0.036f, -0.045f));
+            var hidden = At(BlackjackLayout.DealerCard(1, 2) + new Vector2(0.036f, -0.045f));
+            Assert.True(shown.G > 150 && hidden.G < 130, $"{shown} {hidden}");
+        }
+    }
+
     [Fact]
     public void Several_tables_at_once()
     {

@@ -16,10 +16,11 @@ public readonly record struct TopView(Vector2 Middle, float Width)
     private static readonly TopView Cloth = new(new Vector2(RouletteLayout.Printed.Left + RouletteLayout.Printed.Right, RouletteLayout.Printed.Top + RouletteLayout.Printed.Bottom) / 2, 1.44f);
     private static readonly TopView Whole = new(Vector2.Zero, 2.68f);
     private static readonly TopView Wheel = new(new Vector2(-0.53f, 0), 1.6f);
+    private static readonly TopView HalfRound = new(new Vector2(0, 0.008f), 2.0f);
     private const double Closer = WheelSpin.Land - 5;
 
     // The cloth for betting, the whole table when the ball starts, the wheel for the end, and back. since: seconds in this phase
-    public static TopView At(Phase phase, double since) => phase switch
+    public static TopView At(Phase phase, double since, bool blackjack = false) => blackjack ? HalfRound : phase switch
     {
         Phase.Rolling when since > Closer => Glide(Whole, Wheel, (since - Closer) / 1.6),
         Phase.Rolling => Glide(Cloth, Whole, since / 1.2),

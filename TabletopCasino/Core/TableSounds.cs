@@ -13,25 +13,29 @@ public static class TableSounds
     private const int MostChips = 5; // that are heard one by one
 
     // What changed on one table. me: this player, who hears it when they win. The rolling ball is not in here.
-    public static List<Cue> Heard((RouletteGame Game, IReadOnlyList<ChipStack> Chips)? before, RouletteGame now, IReadOnlyList<ChipStack> chips, string me)
+    public static List<Cue> Heard((CasinoGame Game, IReadOnlyList<ChipStack> Chips)? before, CasinoGame now, IReadOnlyList<ChipStack> chips, string me)
     {
         var cues = new List<Cue>();
         // Not for a table that just came into sight
         if (before is not var (game, old) || game.Id != now.Id)
             return cues;
-        const float middle = 0.48f;
+        var middle = now.Blackjack ? 0 : 0.48f;
         if (game.Phase != Phase.Paying && now.Phase == Phase.Paying)
         {
             if (old.Any(o => !chips.Any(c => Same(o, c))))
                 cues.Add(new Cue(CasinoSound.Sweep, middle, 0, 0.3));
-            if (chips.Count > 0)
+            if (now.Players.Any(p => p.Won?.Back > (now.Blackjack ? p.Staked : 0)))
                 cues.Add(new Cue(CasinoSound.Payout, chips[0].X, chips[0].Z, 1.3));
-            if (now.Players.FirstOrDefault(p => p.Player == me) is { Won: { } won } player && won.Back > Pile.Amount(player.Bets.Values))
+            if (now.Players.FirstOrDefault(p => p.Player == me) is { Won: { } won } player && won.Back > player.Staked)
                 cues.Add(new Cue(CasinoSound.Win, middle, 0, 1.5));
             return cues;
         }
         if (game.Phase == Phase.Open && now.Phase == Phase.Closing)
             cues.Add(new Cue(CasinoSound.Bell, middle, -0.4f));
+
+        // For this player alone: their decision
+        if (now.Turn is { } turn && turn.Player == me && turn.Step != game.Turn?.Step && turn.Player != game.Turn?.Player)
+            cues.Add(new Cue(CasinoSound.YourTurn, middle, 0));
 
         var taken = old.Any(o => !chips.Any(c => Same(o, c) && c.Amount >= o.Amount));
         if (taken)

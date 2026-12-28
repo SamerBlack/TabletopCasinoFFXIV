@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace TabletopCasino.Core;
 
-public enum CasinoSound { ChipOnCloth, ChipOnChip, ChipUp, Sweep, Payout, Win, Bell, Knock }
+public enum CasinoSound { ChipOnCloth, ChipOnChip, ChipUp, Sweep, Payout, Win, Bell, Knock, CardSlide, CardFlip, YourTurn }
 
 // Times the recordings to the wheel and provides fallback sounds for missing files.
 public static class SoundMaker
@@ -18,12 +18,13 @@ public static class SoundMaker
         Pocket = [(620, 0.030f, 0.5f), (1450, 0.018f, 0.6f), (2600, 0.014f, 1), (4300, 0.010f, 0.6f), (6800, 0.006f, 0.35f)],
         Metal = [(2350, 0.045f, 0.5f), (3900, 0.040f, 0.8f), (6100, 0.030f, 0.6f), (8300, 0.016f, 0.3f)],
         Wood = [(240, 0.045f, 1), (430, 0.034f, 0.7f), (910, 0.020f, 0.35f), (1600, 0.010f, 0.2f)],
+        Paper = [(320, 0.010f, 0.8f), (1150, 0.006f, 0.6f), (2900, 0.004f, 0.7f), (5200, 0.003f, 0.5f)],
         Brass = [(1244, 0.85f, 1), (2489, 0.60f, 0.55f), (3436, 0.42f, 0.35f), (5230, 0.25f, 0.22f), (6720, 0.14f, 0.12f)];
 
     public static float[] Make(CasinoSound sound, int take)
     {
         var random = new Random((int)sound * 1000 + take);
-        var samples = new float[(int)(Rate * (sound switch { CasinoSound.Sweep => 1.1, CasinoSound.Payout => 1.2, CasinoSound.Win => 2, CasinoSound.Bell => 2.2, _ => 0.5 }))];
+        var samples = new float[(int)(Rate * (sound switch { CasinoSound.Sweep => 1.1, CasinoSound.Payout => 1.2, CasinoSound.Win => 2, CasinoSound.Bell => 2.2, CasinoSound.YourTurn => 1.2, _ => 0.5 }))];
         float Between(float low, float high) => low + (high - low) * random.NextSingle();
         switch (sound)
         {
@@ -60,6 +61,18 @@ public static class SoundMaker
             case CasinoSound.Bell:
                 Strike(samples, 0.002, Brass, 1, null);
                 break;
+            case CasinoSound.CardSlide: // out of the shoe and over the cloth
+                Rub(samples, 0, Between(0.16f, 0.2f), 1500, 6500, 0.5f, random);
+                Rub(samples, 0.12, 0.1, 600, 2400, 0.3f, random);
+                break;
+            case CasinoSound.CardFlip: // a snap, and it lies flat
+                Rub(samples, 0, 0.05, 2400, 7500, 0.45f, random);
+                Strike(samples, Between(0.045f, 0.055f), Paper, 1, random);
+                break;
+            case CasinoSound.YourTurn:
+                Strike(samples, 0.002, [(784, 0.30f, 1), (1571, 0.16f, 0.25f)], 0.8f, null);
+                Strike(samples, 0.14, [(1046.5f, 0.38f, 1), (2098, 0.2f, 0.25f)], 0.8f, null);
+                break;
             case CasinoSound.Knock:
                 Strike(samples, 0.002, Wood, 1, random);
                 Strike(samples, 0.17, Wood, 0.8f, random);
@@ -84,7 +97,8 @@ public static class SoundMaker
 
     internal static float LoudnessOf(CasinoSound sound) => sound switch
     {
-        CasinoSound.Bell or CasinoSound.Win => 0.45f,
+        CasinoSound.Bell or CasinoSound.Win or CasinoSound.YourTurn => 0.45f,
+        CasinoSound.CardSlide => 0.42f,
         CasinoSound.ChipOnCloth or CasinoSound.ChipUp => 0.6f,
         _ => 0.75f,
     };

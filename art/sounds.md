@@ -1,6 +1,6 @@
-# Roulette sounds
+# Table sounds
 
-The 26 WAVs in `TabletopCasino/Sounds/` were made with ChatGPT Sound. Build the plugin to copy them into its `Sounds` folder. The original generated sounds serve as fallbacks if a recording is missing or unreadable.
+The 26 WAVs in `TabletopCasino/Sounds/` were made with ChatGPT Sound. Build the plugin to copy them into its `Sounds` folder. The original generated sounds serve as fallbacks if a recording is missing or unreadable. There are no recordings yet for blackjack (the last three rows), so those sounds are generated.
 
 The plugin picks randomly from each numbered group, excluding its most recent take. It plays the recordings at their original speed. The eight-second `ball-roll.wav` (take 06) loops from the first sample to the last, so any replacement needs a seamless join. It plays from release until the ball leaves the rim, then the deflector ticks, pocket bounces and final landing follow the animation.
 
@@ -22,3 +22,6 @@ Put this before every request:
 | `ball-tick-1` to `-3` | 0.5 s | A small hard roulette ball glances off a metal diamond on the slope of a wooden roulette wheel. One bright, tiny, hard tick with a very short metallic ring. |
 | `ball-bounce-1` to `-4` | 0.5 s | A small hard roulette ball lands once on the thin metal walls between the pockets of a roulette wheel: a sharp, woody, hollow clack, then three or four tiny, fast rattling ticks as it skips over the walls. One landing only. |
 | `ball-rest` | 0.6 s | A small hard roulette ball drops into its pocket and stops: a short wooden clack, two or three quick, ever smaller rattles between the pocket walls, then still. |
+| `card-slide-1` to `-4` | 0.5 s | One new, linen-finished casino playing card pulled out of a dealing shoe and slid over thick wool felt: a short, crisp, papery hiss that ends softly as the card stops. No snap. |
+| `card-flip-1` to `-3` | 0.5 s | One stiff casino playing card turned over and laid flat on felt: a light, quick paper snap, then a soft, dry pat. |
+| `your-turn` | 1.2 s | Two soft, friendly notes on a small glass bell, the second higher than the first: a gentle, elegant hint that it is your turn. Not an alarm, not a phone notification. |

@@ -19,9 +19,9 @@ public sealed class Seat
 public sealed record Asking(string Table, double Until);
 
 // The tables here as told by the server, the one this player sits at, and the bets they are placing. What is won is never worked out here: the server is the referee.
-public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = null) : IDisposable
+public sealed class CasinoTable(Seat? saved = null, TimeSpan? firstRetry = null) : IDisposable
 {
-    public const double ClosingTime = 5; // seconds, for the countdown
+    public const double ClosingTime = 5, TurnTime = 30; // seconds, for the countdowns
     public const double AskTime = 60;
     public const long MostAtOnce = 999_999_999; // for one payment, as much as a character can carry
     private const double SendEvery = 0.15; // the server takes 10 messages a second
@@ -32,6 +32,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     private (string Server, string Place, string Player, bool Watch)? connection;
     private bool upToDate, unsent;
     private double sentAt;
+    private long acted = -1; // the last decision that was sent
     private long count; // of the newest bets that were sent
     private readonly List<Dictionary<string, int[]>> history = []; // my bets after each click, for Undo
     private Dictionary<string, int[]> before = NoBets; // in the round before
@@ -42,15 +43,15 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     public LinkState State => link?.State ?? LinkState.Off;
     public Seat? Seat { get; private set; } = saved;
     public string? Notice { get; private set; }
-    // The number that came up last, and what this player won (more than 0) or lost with it
-    public (int Number, long Net)? Outcome { get; private set; }
+    // How the last round ended: at roulette the number that came up, and what this player won (more than 0) or lost
+    public (int? Number, long Net)? Outcome { get; private set; }
 
     // Tables here where this player doesn't sit, by their id
-    public Dictionary<string, RouletteGame> Others { get; } = [];
+    public Dictionary<string, CasinoGame> Others { get; } = [];
     public Asking? Asking { get; private set; }
 
-    private RouletteGame? game;
-    public RouletteGame? Game => Elsewhere ? null : game;
+    private CasinoGame? game;
+    public CasinoGame? Game => Elsewhere ? null : game;
 
     // The table is in another place, or belongs to another character
     public bool Elsewhere => Seat != null && (Seat.Place != connection?.Place || Seat.Player != connection?.Player);
@@ -58,11 +59,16 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     public bool Ready => State == LinkState.Online && upToDate && Seat != null && Game != null;
     public bool CanOpen => State == LinkState.Online && (Seat == null || Elsewhere);
     public bool CanBet => Ready && Me != null && Game!.Phase is Phase.Open or Phase.Closing;
-    public bool CanSpin => BetweenRounds && IsHost;
+    public bool CanStart => BetweenRounds && IsHost;
 
     public bool IsHost => Game != null && Game.Host == Seat?.Player;
     public bool Betting => Me != null; // the bank of a gil table doesn't
     public bool BetweenRounds => Ready && Game!.Phase == Phase.Open;
+
+    // Someone has bet, so there is something to deal
+    public bool CanDeal => CanStart && (OnTable > 0 || Game!.Players.Any(p => p.Bets.Count > 0));
+    // What this player may do with their cards now: hit, stand, double, split. Empty when it isn't their turn.
+    public IReadOnlyList<string> Choices => Ready && Game!.Turn is { } turn && turn.Player == Seat?.Player && turn.Step != acted ? turn.Can : [];
 
     public PlayerAtTable? Me => Game?.Players.FirstOrDefault(p => p.Player == Seat?.Player);
     public IReadOnlyDictionary<string, int[]> Bets => history.Count > 0 ? history[^1] : NoBets;
@@ -111,17 +117,17 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     // What the player does
 
     // low and high are only for gil
-    public void Open(Spot spot, bool gil = false, long low = 1000, long high = RouletteGame.NoLimit, bool visible = true, bool highRoller = false)
+    public void Open(Spot spot, bool gil = false, long low = 1000, long high = CasinoGame.NoLimit, bool visible = true, bool highRoller = false, bool blackjack = false)
     {
         if (!CanOpen)
             return;
         Notice = null;
-        link!.Send(new { type = "open", kind = gil ? "gil" : "chips", style = highRoller ? "highroller" : "classic", low, high, visible, position = Numbers(spot.Position), rotation = spot.Rotation, legs = Numbers(spot.Legs) });
+        link!.Send(new { type = "open", game = blackjack ? "blackjack" : "roulette", kind = gil ? "gil" : "chips", style = highRoller ? "highroller" : "classic", low, high, visible, position = Numbers(spot.Position), rotation = spot.Rotation, legs = Numbers(spot.Legs) });
     }
 
     public void Move(Spot spot)
     {
-        if (CanSpin)
+        if (CanStart)
             link!.Send(new { type = "move", table = game!.Id, position = Numbers(spot.Position), rotation = spot.Rotation, legs = Numbers(spot.Legs) });
     }
 
@@ -152,7 +158,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     // Without a connection it is only forgotten here. The server closes it by itself after a while.
     public void Close()
     {
-        if (Ready && !CanSpin)
+        if (Ready && !CanStart)
             return;
         if (Ready)
             link!.Send(new { type = "close", table = game!.Id });
@@ -160,13 +166,23 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
             LeaveSeat();
     }
 
-    public void Spin()
+    // The host starts the round: the ball, or the cards
+    public void Start()
     {
-        if (!CanSpin)
+        if (Game?.Blackjack == true ? !CanDeal : !CanStart)
             return;
         if (unsent)
             SendBets();
-        link!.Send(new { type = "spin", table = game!.Id });
+        link!.Send(new { type = game!.Blackjack ? "deal" : "spin", table = game.Id });
+    }
+
+    // One of Choices
+    public void Act(string choice)
+    {
+        if (!Choices.Contains(choice))
+            return;
+        acted = game!.Turn!.Step;
+        link!.Send(new { type = "act", table = game.Id, step = acted, @do = choice });
     }
 
     // chip: its value
@@ -260,7 +276,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
                 break;
             // Not one's own: that comes again as soon as this player has sat down
             case "table" when m.Id != null && (m.Id != Seat?.Table || Elsewhere):
-                if (RouletteGame.From(m, Others.GetValueOrDefault(m.Id), Now) is { } other)
+                if (CasinoGame.From(m, Others.GetValueOrDefault(m.Id), Now) is { } other)
                     Others[m.Id] = other;
                 break;
             case "left" when m.Table == Seat?.Table:
@@ -284,7 +300,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
 
     private void Show(ServerMessage m)
     {
-        if (RouletteGame.From(m, game, Now) is not { } shown)
+        if (CasinoGame.From(m, game, Now) is not { } shown)
             return;
         var first = !upToDate;
         (game, upToDate) = (shown, true);
@@ -293,25 +309,28 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
             // The bank wins what the players lose
             Outcome = shown.Phase switch
             {
-                Phase.Paying when shown.Last.Count > 0 => (shown.Last[0], shown.Players.Sum(p => Pile.Amount(p.Bets.Values) - (p.Won?.Back ?? 0))),
-                Phase.Rolling => null,
-                _ => Outcome,
+                Phase.Paying => (Number(shown), -shown.Players.Sum(Gain)),
+                Phase.Open or Phase.Closing => Outcome,
+                _ => null,
             };
             return;
         }
         if (first)
             count = Math.Max(count, me.Count);
-        if (shown.Phase is Phase.Rolling or Phase.Paying)
+        if (shown.Phase is not (Phase.Open or Phase.Closing))
         {
             if (me.Bets.Count > 0)
                 before = me.Bets;
-            Outcome = shown.Phase == Phase.Paying && me.Won != null && shown.Last.Count > 0 ? (shown.Last[0], me.Won.Back - Pile.Amount(me.Bets.Values)) : null;
+            Outcome = shown.Phase == Phase.Paying && !(shown.Blackjack && me.Staked == 0) ? (Number(shown), Gain(me)) : null;
             unsent = false; // too late
         }
         // While newer bets are on their way, those here are right
         if (!unsent && me.Count >= count)
             TakeBets(me);
     }
+
+    private static int? Number(CasinoGame game) => game.Last.Count > 0 ? game.Last[0] : null;
+    private static long Gain(PlayerAtTable player) => (player.Won?.Back ?? 0) - player.Staked;
 
     private void TakeBets(PlayerAtTable me)
     {
@@ -330,6 +349,9 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
             case "sit":
                 LeaveSeat();
                 Notice = "Your last table was closed because you were away.";
+                break;
+            case "act":
+                acted = -1;
                 break;
             case "bet":
                 unsent = false;
@@ -366,6 +388,7 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
     private void LeaveSeat()
     {
         (game, Outcome, Notice, upToDate, unsent, before, count) = (null, null, null, false, false, NoBets, 0);
+        acted = -1;
         history.Clear();
         if (Seat == null)
             return;
