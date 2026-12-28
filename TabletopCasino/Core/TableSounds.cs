@@ -33,8 +33,8 @@ public static class TableSounds
         if (game.Phase == Phase.Open && now.Phase == Phase.Closing)
             cues.Add(new Cue(CasinoSound.Bell, middle, -0.4f));
 
-        // For this player alone: their decision
-        if (now.Turn is { } turn && turn.Player == me && turn.Step != game.Turn?.Step && turn.Player != game.Turn?.Player)
+        // Only the active seat receives choices. A hit can change the step without passing the turn.
+        if (MyTurn(now, me) && !MyTurn(game, me))
             cues.Add(new Cue(CasinoSound.YourTurn, middle, 0));
 
         var taken = old.Any(o => !chips.Any(c => Same(o, c) && c.Amount >= o.Amount));
@@ -45,6 +45,9 @@ public static class TableSounds
             cues.Add(new Cue(chip.Below > 0 || old.Any(o => (o.X, o.Z) == (chip.X, chip.Z)) ? CasinoSound.ChipOnChip : CasinoSound.ChipOnCloth, chip.X, chip.Z, i * 0.075));
         return cues;
     }
+
+    private static bool MyTurn(CasinoGame game, string me) =>
+        game is { Blackjack: true, Phase: Phase.Playing, Turn: { Can.Count: > 0 } turn } && me.Length > 0 && turn.Player == me;
 
     private static bool Same(ChipStack a, ChipStack b) => (a.X, a.Z, a.Color) == (b.X, b.Z, b.Color);
 

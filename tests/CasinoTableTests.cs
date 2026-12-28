@@ -107,10 +107,14 @@ public sealed class CasinoTableTests : IDisposable
             await Until(() => table.Game!.Phase == Phase.Dealing, "dealt");
             Assert.True(table.Game!.Dealer is { Hidden: true, Cards.Count: 1 });
             Assert.Equal((2, false, 0), (table.Me!.Hands!.Single().Cards.Count, table.CanBet, table.Choices.Count));
+            var previous = table.Game;
             await Until(() =>
             {
                 if (table.Choices.Count > 0)
                 {
+                    var cues = TableSounds.Heard((previous, []), table.Game!, [], alice);
+                    Assert.Equal(previous.Turn == null, cues.Any(c => c.Sound == CasinoSound.YourTurn));
+                    previous = table.Game!;
                     played++;
                     Assert.True(table.Game!.Dealer!.Hidden);
                     var choice = table.Choices.Contains("split") ? "split" : table.Choices.Contains("double") ? "double" : "stand";

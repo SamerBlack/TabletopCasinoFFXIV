@@ -47,14 +47,14 @@ public sealed class SoundFiles
     {
         var files = new SoundFiles();
         var read = new List<(string Name, float[] Samples)>();
-        var volumes = Names.ToDictionary(pair => pair.Value, pair => SoundMaker.LoudnessOf(pair.Key));
+        var byName = Names.ToDictionary(pair => pair.Value, pair => (CasinoSound?)pair.Key);
         var paths = Directory.Exists(folder) ? Directory.GetFiles(folder) : [];
         foreach (var path in paths.Where(p => Path.GetExtension(p).ToLowerInvariant() is ".wav" or ".mp3" or ".flac" or ".m4a").Order())
             try
             {
                 // "chip-up-2" is another "chip-up"
                 var name = Path.GetFileNameWithoutExtension(path).TrimEnd("0123456789".ToCharArray()).TrimEnd('-');
-                read.Add((name, Tidy(AudioFile.Read(path), name == Roll, volumes.GetValueOrDefault(name, 1f))));
+                read.Add((name, Tidy(AudioFile.Read(path), name == Roll, byName.GetValueOrDefault(name))));
             }
             catch (Exception)
             {
@@ -79,7 +79,7 @@ public sealed class SoundFiles
     public float[]? Any(string name, Random random) => sounds.GetValueOrDefault(name)?.Next(random);
 
     // Preserve the loop boundary and the very quiet brush before a chip pickup.
-    private static float[] Tidy(float[] samples, bool loop, float peak)
+    private static float[] Tidy(float[] samples, bool loop, CasinoSound? sound)
     {
         var most = samples.Max(MathF.Abs);
         if (most < 0.001f)
@@ -87,7 +87,11 @@ public sealed class SoundFiles
         var start = loop ? 0 : Math.Max(0, Array.FindIndex(samples, s => MathF.Abs(s) > most * 0.001f) - SoundMaker.Rate / 1000);
         if (start > SoundMaker.Rate / 50)
             samples = samples[start..];
-        var gain = peak / most;
+        var gain = (sound is { } cue ? SoundMaker.LoudnessOf(cue) : 1f) / most;
+        // The card set was balanced together. Limit the boost to 6 dB so a soft hiss or bell
+        // doesn't become much louder than the short, sharp peak of a flip.
+        if (sound is CasinoSound.CardSlide or CasinoSound.CardFlip or CasinoSound.YourTurn)
+            gain = Math.Min(gain, 2f);
         for (var i = 0; i < samples.Length; i++)
             samples[i] *= gain;
         return samples;

@@ -123,6 +123,60 @@ public class BlackjackTests
     }
 
     [Fact]
+    public void Only_the_player_who_can_act_hears_the_start_of_their_turn()
+    {
+        var dealing = Game(Phase.Dealing, 0, new DealerHand(Hand("9"), true), Player(0, Held("8 8")), Player(1, Held("7 3")));
+        var mine = dealing with { Phase = Phase.Playing, Turn = new("p0", 0, 1, ["hit", "stand", "split"]) };
+        var other = mine with { Turn = new("p1", 0, 2, []) };
+        static bool Rings(CasinoGame before, CasinoGame now, string me = "p0") =>
+            TableSounds.Heard((before, []), now, [], me).Any(c => c.Sound == CasinoSound.YourTurn);
+
+        Assert.True(Rings(dealing, mine));
+        Assert.False(Rings(mine, mine));
+        Assert.False(Rings(mine, mine with { Turn = new("p0", 0, 2, ["hit", "stand"]) })); // still my turn after a hit
+        Assert.False(Rings(mine, other));
+        Assert.True(Rings(other, mine with { Turn = mine.Turn! with { Step = 3 } }));
+        Assert.False(Rings(dealing, mine, ""));
+        Assert.False(Rings(dealing, mine, "p1"));
+        Assert.False(Rings(dealing, other, "p1")); // watching, no private choices
+        Assert.False(Rings(dealing, mine with { Phase = Phase.Dealer }));
+        Assert.False(Rings(dealing, mine with { Blackjack = false }));
+    }
+
+    [Fact]
+    public void Each_card_slides_once_and_flips_only_when_revealed()
+    {
+        var cards = new MovingCards();
+        var player = Player(0, Held("10 6"));
+        var game = Game(Phase.Dealing, 0, new DealerHand(Hand("9"), true), player);
+        CasinoSound[] At(double now)
+        {
+            cards.Update(game, now);
+            return cards.Heard(now).Select(c => c.Sound).ToArray();
+        }
+
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.Equal([CasinoSound.CardSlide], At(i * 0.35 + 0.01));
+            Assert.Empty(At(i * 0.35 + 0.02));
+            if (i > 0)
+                Assert.Equal([CasinoSound.CardFlip], At(i * 0.35 + 0.1)); // previous card
+        }
+        Assert.Empty(At(1.6)); // dealer's second card is face down
+        game = Game(Phase.Playing, 2, game.Dealer, Player(0, Held("10 6 4")));
+        Assert.Empty(At(2));
+        Assert.Equal([CasinoSound.CardSlide], At(2.26));
+        Assert.Equal([CasinoSound.CardFlip], At(2.68));
+        game = game with { Phase = Phase.Dealer, PhaseBegan = 3, Dealer = new(Hand("9 10"), false) };
+        Assert.Empty(At(3));
+        Assert.Equal([CasinoSound.CardFlip], At(4.05));
+        Assert.Empty(At(4.1));
+        game = Game(Phase.Open, 5, null, Player(0));
+        Assert.Equal([CasinoSound.CardSlide], At(5)); // one sweep into the discard tray
+        Assert.Empty(At(5.1));
+    }
+
+    [Fact]
     public void Splitting_moves_the_second_card()
     {
         var cards = new MovingCards();

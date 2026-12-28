@@ -1,6 +1,8 @@
 # Table sounds
 
-The 26 WAVs in `TabletopCasino/Sounds/` were made with ChatGPT Sound. Build the plugin to copy them into its `Sounds` folder. The original generated sounds serve as fallbacks if a recording is missing or unreadable. There are no recordings yet for blackjack (the last three rows), so those sounds are generated.
+The 34 WAVs in `TabletopCasino/Sounds/` were made with ChatGPT Sound. Build the plugin to copy them into its `Sounds` folder. The original generated sounds serve as fallbacks if a recording is missing or unreadable.
+
+Blackjack uses four slides, three flips and a private two-note turn cue. Sliding and flipping follow the card animation. Only the player offered a choice hears the two notes, once when play passes to them. The eight recordings were balanced together, so the loader limits their gain to keep the slides and bell soft.
 
 The plugin picks randomly from each numbered group, excluding its most recent take. It plays the recordings at their original speed. The eight-second `ball-roll.wav` (take 06) loops from the first sample to the last, so any replacement needs a seamless join. It plays from release until the ball leaves the rim, then the deflector ticks, pocket bounces and final landing follow the animation.
 

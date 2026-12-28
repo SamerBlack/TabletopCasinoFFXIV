@@ -20,7 +20,8 @@ Needs the practice server: double-click `Practice server.cmd`.
 - [ ] Let two practice guests ask for a seat. They play by themselves, and their results are right
 - [ ] For gil: **Let practice guests open a table in front of me**, watch, then ask for a seat. Totals and **Paid** work as at roulette
 - [ ] The sign above the table shows the dealer's cards and each hand in the color of its chips, without names
-- [ ] Sounds: a card sliding, a card turning over, and two soft notes when it is your turn. Good enough, or ask ChatGPT for them with `art/sounds.md`?
+- [ ] Listen for varied slides and flips during the deal and on **HIT**. The hidden card flips only when revealed. Listen for one slide as the cards go into the tray.
+- [ ] With practice guests, check that the two notes play once when play passes to you. They should stay quiet after **HIT**, on guests' turns, during dealer play and while watching another table.
 - [ ] Roulette still works as before, and the game runs as smoothly near a table
 
 ## Test in game: the new window

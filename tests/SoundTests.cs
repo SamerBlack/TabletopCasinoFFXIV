@@ -103,6 +103,7 @@ public class SoundTests
             ("chip-on-cloth", 3, 500), ("chip-on-chip", 4, 500), ("chip-up", 3, 500),
             ("sweep", 2, 1300), ("payout", 2, 1300), ("win", 1, 1500), ("bell", 1, 2000), ("knock", 1, 600),
             ("ball-roll", 1, 8000), ("ball-tick", 3, 500), ("ball-bounce", 4, 500), ("ball-rest", 1, 600),
+            ("card-slide", 4, 500), ("card-flip", 3, 500), ("your-turn", 1, 1200),
         };
         var seen = groups.ToDictionary(g => g.Name, _ => new HashSet<float[]>());
         var last = new Dictionary<string, float[]>();
@@ -119,14 +120,18 @@ public class SoundTests
             }
         foreach (var (name, count, _) in groups)
             Assert.Equal(count, seen[name].Count);
-        Assert.Equal(26, seen.Values.SelectMany(v => v).Distinct().Count());
-        // The cards have no recordings yet: those are made from numbers
-        foreach (var sound in Enum.GetValues<CasinoSound>().Except([CasinoSound.CardSlide, CasinoSound.CardFlip, CasinoSound.YourTurn]))
+        Assert.Equal(34, seen.Values.SelectMany(v => v).Distinct().Count());
+        foreach (var sound in Enum.GetValues<CasinoSound>())
         {
             var recording = files.Next(sound);
             Assert.Contains(recording, seen.Values.SelectMany(v => v));
             Save($"{sound}.wav", recording);
         }
+
+        // The slides and flips were matched by ear. A quiet peak should not make one take much louder.
+        var cards = seen["card-slide"].Concat(seen["card-flip"]).Select(s => Strength(s, 0, 0.5)).ToArray();
+        Assert.True(cards.Min() > 0 && cards.Max() < 1.35f * cards.Min());
+        Assert.InRange(Strength(files.Next(CasinoSound.YourTurn), 0, 1.2), cards.Min(), 2 * cards.Max());
     }
 
     [Fact]

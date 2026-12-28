@@ -52,6 +52,7 @@ public sealed class MovingCards
             foreach (var card in cards.Values)
             {
                 Go(card, new Vector3(BlackjackLayout.Discards.X, 0.02f, BlackjackLayout.Discards.Y), 0, now, 0.55);
+                card.SlideHeard = false;
                 leaving.Add(card);
             }
             cards.Clear();
@@ -149,10 +150,11 @@ public sealed class MovingCards
                     cues.Add(new Cue(CasinoSound.CardFlip, card.To.X, card.To.Z));
             }
         }
-        if (leaving.Count > 0 && leaving.Any(c => !c.SlideHeard || !c.FlipHeard))
+        // The whole pile slides into the tray together, even if every card has already flipped.
+        if (leaving.Any(c => !c.SlideHeard))
         {
             cues.Add(new Cue(CasinoSound.CardSlide, BlackjackLayout.Discards.X, BlackjackLayout.Discards.Y));
-            leaving.ForEach(c => (c.SlideHeard, c.FlipHeard) = (true, true));
+            leaving.ForEach(c => c.SlideHeard = true);
         }
         return cues;
     }
