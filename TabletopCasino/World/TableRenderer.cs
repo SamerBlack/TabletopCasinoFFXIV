@@ -60,7 +60,7 @@ public sealed unsafe class TableRenderer : IDisposable
         internal readonly List<Vertex> Vertices = [];
         internal readonly List<int> Indices = [];
         internal readonly Part Ball, Shadow;
-        internal readonly Part[] Discs, Chips, Tens; // discs by player, chips by value: one, and ten on each other
+        internal readonly Part[] Discs, Chips, Tens, Towers; // discs by player, chips by value: one, ten on each other, and a column to stretch
         internal readonly Model Classic, HighRoller;
         internal readonly Part[] BlackjackTables; // classic, high roller
         internal readonly Part[][] Cards; // the same, by card
@@ -77,6 +77,7 @@ public sealed unsafe class TableRenderer : IDisposable
             Discs = TableShapes.PlayerColors.Select(color => Add(TableShapes.Disc(color))).ToArray();
             Chips = Pile.Values.Select((_, i) => Add(TableShapes.Chips(i, 1))).ToArray();
             Tens = Pile.Values.Select((_, i) => Add(TableShapes.Chips(i, 10))).ToArray();
+            Towers = Pile.Values.Select((_, i) => Add(TableShapes.Tower(i))).ToArray();
         }
 
         private Model AddModel(TableLook look) => new(Add(TableShapes.Table(look)), Add(TableShapes.Leg(look)), Add(TableShapes.Bowl(look)), Add(TableShapes.Rotor(look)));
@@ -521,9 +522,12 @@ public sealed unsafe class TableRenderer : IDisposable
     private readonly ID3D11DepthStencilState* solid;
     private readonly ID3D11DepthStencilState* seeThrough;
 
+    // How many chips are drawn one by one: 7 yalms high on one spot, and less when many spots have towers. The rest is a plain column, which costs the same
+    // however high it is. So towers have no limit, and nobody can freeze other people's games with them.
+    private const int MostInDetail = 1000, MostOnTable = 10_000;
     private const float ChipSize = 1.2f; // a little larger than the bank's, to be seen from where the players stand
     private readonly Part ball, shadow;
-    private readonly Part[] discs, chips, tens;
+    private readonly Part[] discs, chips, tens, towers;
     private readonly Model classic, highRoller;
     private readonly Part[] blackjackTables;
     private readonly Part[][] cards;
@@ -607,7 +611,7 @@ public sealed unsafe class TableRenderer : IDisposable
             fixed (ID3D11ShaderResourceView** p = &probeView) Check(device->CreateShaderResourceView((ID3D11Resource*)probe, null, p));
             Own(probeView);
 
-            (classic, highRoller, ball, shadow, discs, chips, tens) = (prepared.Classic, prepared.HighRoller, prepared.Ball, prepared.Shadow, prepared.Discs, prepared.Chips, prepared.Tens);
+            (classic, highRoller, ball, shadow, discs, chips, tens, towers) = (prepared.Classic, prepared.HighRoller, prepared.Ball, prepared.Shadow, prepared.Discs, prepared.Chips, prepared.Tens, prepared.Towers);
             (blackjackTables, cards) = (prepared.BlackjackTables, prepared.Cards);
             vertices = MakeBuffer<Vertex>(CollectionsMarshal.AsSpan(prepared.Vertices), D3D11_BIND_FLAG.D3D11_BIND_VERTEX_BUFFER);
             indices = MakeBuffer<int>(CollectionsMarshal.AsSpan(prepared.Indices), D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER);
@@ -857,22 +861,31 @@ public sealed unsafe class TableRenderer : IDisposable
                 DrawPart(model.Bowl, Place(placed, middle), tint, 0.02f);
                 DrawPart(model.Rotor, Matrix4x4.CreateRotationY(-(placed.Ball?.Rotor ?? 0)) * Place(placed, middle), tint, 0.02f);
             }
+            var detailed = Math.Min(MostInDetail, MostOnTable / Math.Max(1, placed.Chips?.Count ?? 0));
             foreach (var stack in placed.Chips ?? [])
             {
                 var bottom = RouletteLayout.TopY + 0.0025f + (stack.Below * TableShapes.ChipHeight + stack.Nth * TableShapes.DiscHeight) * ChipSize;
                 DrawPart(discs[stack.Color % discs.Length], Matrix4x4.CreateScale(ChipSize) * Place(placed, new Vector3(stack.X, bottom, stack.Z)), tint, 0.02f);
                 bottom += TableShapes.DiscHeight * ChipSize;
-                // The largest at the bottom. Tens at once, so that high towers cost little.
+                // The largest at the bottom, tens at once
                 var i = 0;
                 for (var value = stack.Chips.Length - 1; value >= 0; value--)
                     for (int left = stack.Chips[value], some; left > 0; left -= some, i += some)
                     {
+                        if (i >= detailed)
+                        {
+                            some = left;
+                            DrawPart(towers[value], Matrix4x4.CreateScale(ChipSize, ChipSize * some, ChipSize) * Place(placed, new Vector3(stack.X, bottom + i * TableShapes.ChipHeight * ChipSize, stack.Z)), tint, 0.02f);
+                            continue;
+                        }
                         some = left >= 10 ? 10 : 1;
                         // Not quite straight, but the value can still be read
                         var (askewX, askewZ) = MathF.SinCos(i * 2.4f + stack.X * 90);
                         var at = new Vector3(stack.X + askewX * 0.0008f, bottom + i * TableShapes.ChipHeight * ChipSize, stack.Z + askewZ * 0.0008f);
                         DrawPart((some == 10 ? tens : chips)[value], Matrix4x4.CreateScale(ChipSize) * Matrix4x4.CreateRotationY(askewX * (value >= Pile.FirstPlaque ? 0.05f : 0.2f)) * Place(placed, at), tint, 0.02f);
                     }
+                if (i > detailed + 9) // the column is open at the top
+                    DrawPart(chips[stack.Top], Matrix4x4.CreateScale(ChipSize) * Place(placed, new Vector3(stack.X, bottom + (i - 1) * TableShapes.ChipHeight * ChipSize, stack.Z)), tint, 0.02f);
             }
             if (placed.Blackjack || placed.Ball is not { Visible: true } spot)
                 continue;

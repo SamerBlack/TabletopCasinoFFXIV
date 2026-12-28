@@ -84,8 +84,8 @@ public class BlackjackTests
         Assert.Equal([(0, 5000), (0, 5000), (2, 5000), (2, 7500), (3, 5000)], stacks.Select(s => (s.Color, s.Amount)));
         Assert.Equal(stacks.Count, stacks.Select(s => (s.X, s.Z)).Distinct().Count());
         Assert.All(ChipStack.Of(Game(Phase.Paying, 0, new([1, 2], false), Player(0, new CardHand([0, 12], [999, 1, 1, 1, 1, 1, 0, 0, 0], "blackjack"))), "", none), s => Assert.True(s.Chips[Pile.FirstPlaque..].All(c => c == 0)));
-        // Nobody can fill the table until the game stands still
-        Assert.True(ChipStack.Of(Game(Phase.Playing, 0, new([1], true), [.. Enumerable.Range(0, 5).Select(s => Player(s, new CardHand([1, 2], [900_000, 0, 0, 0, 0, 0, 0, 0, 0], null)))]), "", none).Sum(s => s.Count) <= ChipStack.MostOnTable);
+        // Towers have no limit
+        Assert.True(ChipStack.Of(Game(Phase.Playing, 0, new([1], true), [.. Enumerable.Range(0, 5).Select(s => Player(s, new CardHand([1, 2], [900_000, 0, 0, 0, 0, 0, 0, 0, 0], null)))]), "", none).Sum(s => s.Count) == 4_500_000);
     }
 
     [Fact]

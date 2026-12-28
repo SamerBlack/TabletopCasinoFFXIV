@@ -207,6 +207,22 @@ public static partial class TableShapes
         return mesh;
     }
 
+    // Any number of chips from so far away that they can't be told apart: as high as one, to be stretched. In the color that their edges have together.
+    public static Mesh Tower(int value)
+    {
+        var mesh = new Mesh();
+        var plaque = value >= Pile.FirstPlaque;
+        var edge = value == GoldChip ? Rgb(0x2a1a08) : Gold;
+        var color = (plaque ? ChipColors[value] * 0.7f + Gold * 0.3f : ChipColors[value] * 0.68f + Ivory * 0.1f + edge * 0.12f) with { W = 1 };
+        if (plaque)
+            mesh.Around(0.0270f, 0.0180f, 0.0045f, [new(0, 0), new(0, ChipHeight)], color, Surface.Label);
+        else
+            mesh.Spin([new(ChipRadius - 0.0002f, 0), new(ChipRadius - 0.0002f, ChipHeight)], color, Surface.Label, 24);
+        foreach (ref var vertex in CollectionsMarshal.AsSpan(mesh.Vertices))
+            vertex.Print = default; // nothing is printed on it
+        return mesh;
+    }
+
     // The thin disc under someone's chips, in their color, because the chips themselves say what they are worth
     public static Mesh Disc(Vector4 color)
     {

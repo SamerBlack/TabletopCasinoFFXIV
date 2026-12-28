@@ -48,7 +48,7 @@ Windows and anything that reads the game can only be tested in game, by the user
 - A bet is how many chips of each value, not an amount, so everyone sees the chips as they were laid down. `Pile.Values`, `VALUES` in `server/src/roulette.js` and `TableShapes.ChipColors` must have the same order.
 - From `Pile.FirstPlaque` on (10M, 50M, 100M) the chips are plaques. Only the high roller table takes them, `HIGHEST` on the server. They are as high as chips, so both can stand on each other.
 - A chip's color is its value. Whose it is, the disc under it says.
-- Bets have no limit, but `ChipStack.Highest` and `MostOnTable` limit what is drawn, so nobody can freeze other people's games.
+- Bets and towers of chips have no limit. Only `MostInDetail` and `MostOnTable` in `TableRenderer` are drawn chip by chip, and the rest of a tower is one stretched column, so nobody can freeze other people's games. The window shows 12 of a spot (`MostInWindow`), because from above a tower would cover the table.
 - Practice guests only work with the server on this PC (`ServerAddress.IsThisPc`).
 - The two designs are `TableLook.Classic` and `TableLook.HighRoller` in `TableShapes.cs`. On the server the second is `style: "highroller"`, which takes no chips under 25,000.
 - Sounds are made in code, unless `TabletopCasino/Sounds/` has a file for them. `art/sounds.md` lists the names and what to ask ChatGPT for. The spin is put together from short recordings, so that it stays in time with the ball. `WheelSpin.Land` must be as long as `rolling` on the server. `SoundMaker.Spin` follows `WheelSpin`, so a change to the ball's path changes the sound too. The sound tests save `*.wav` next to the pictures. Claude can't hear them: only the user can judge them.

@@ -209,6 +209,29 @@ public sealed unsafe class RendererTests : IDisposable
         }
     }
 
+    // As high as you like, and not slower for it
+    [Fact]
+    public void Towers_of_chips()
+    {
+        ChipStack Stack(string bet, params int[] chips) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, [.. chips, .. new int[9 - chips.Length]], 0);
+        var up = new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.2f, 1.6f, 4.5f), Spot(0.2f, 5.2f, 0)) };
+        var none = Draw(up);
+        table[0] = table[0] with { Chips = [Stack("17", 999_999), Stack("red", 1500, 700), Stack("25-26-28-29", 0, 0, 0, 1600), Stack("dozen1", 0, 0, 0, 0, 0, 1100), Stack("column1", 0, 0, 3000), Stack("8", 0, 0, 0, 0, 0, 0, 0, 0, 1300)] };
+        var towers = Draw(up);
+        Save(towers, "towers.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(0.2f, 6.9f, 1.6f), Spot(0.2f, 8.1f, 0)) }), "towers-seam.bmp");
+        Save(Draw(new SceneInput { Width = Width, Height = Height, ViewProjection = Look(Spot(1.5f, 1.4f, 12), Spot(1.5f, 18, 0)) }), "towers-far.bmp");
+        int Covered(Picture picture) => Enumerable.Range(0, Width).Count(x => picture.Rgba[(5 * Width + x) * 4 + 3] > 0);
+        Assert.Equal(0, Covered(none));
+        Assert.True(Covered(towers) > 10); // up to the edge of the picture
+
+        // A table full of the highest towers there can be
+        table[0] = table[0] with { Chips = [.. RouletteBets.All.Keys.Select(bet => Stack(bet, 1_000_000_000))] };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Draw(up);
+        Assert.True(clock.Elapsed.TotalSeconds < 10, $"{clock.Elapsed}"); // with software graphics
+    }
+
     [Fact]
     public void Chips_lie_where_they_were_bet()
     {

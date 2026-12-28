@@ -8,16 +8,12 @@ namespace TabletopCasino.Core;
 // When several players bet on the same spot, their chips stand on each other: Below says how many are underneath, and Nth whose turn it is.
 public readonly record struct ChipStack(float X, float Z, int[] Chips, int Color, long Amount = 0, int Below = 0, int Nth = 0)
 {
-    // shortcut: a tower is drawn up to 1000 chips (7 yalms), and fewer when more than 10 spots have towers. Bets go on above that, only the picture stops.
-    // It keeps a player with a changed add-on from freezing the game of everyone nearby.
-    public const int Highest = 1000, MostOnTable = 10_000;
-
     public int Count => Chips.Sum();
     // The smallest ones lie on top. Which of Pile.Values that is.
     public int Top => Math.Max(0, Array.FindIndex(Chips, count => count > 0));
 
-    // What lies on a table. mine: this player's newest bets, which may not have reached the server yet. most: how high a tower is drawn.
-    public static List<ChipStack> Of(CasinoGame game, string me, IReadOnlyDictionary<string, int[]> mine, int most = Highest)
+    // What lies on a table. mine: this player's newest bets, which may not have reached the server yet. most: how many chips of a tower are kept.
+    public static List<ChipStack> Of(CasinoGame game, string me, IReadOnlyDictionary<string, int[]> mine, int most = int.MaxValue)
     {
         if (game.Blackjack)
             return AtBlackjack(game, me, mine, most);
@@ -28,10 +24,9 @@ public readonly record struct ChipStack(float X, float Z, int[] Chips, int Color
                 .Where(bet => RouletteBets.All.ContainsKey(bet.Key))
                 .Select(bet => (Bet: RouletteBets.All[bet.Key], Chips: bet.Value, player.Seat)))
             .GroupBy(bet => bet.Bet).ToList();
-        var highest = Math.Min(most, MostOnTable / Math.Max(1, spots.Count));
         foreach (var spot in spots)
         {
-            var (below, nth, each) = (0, 0, highest / spot.Count());
+            var (below, nth, each) = (0, 0, most / spot.Count());
             foreach (var (bet, chips, seat) in spot)
             {
                 var stack = new ChipStack(bet.X, bet.Z, AtMost(chips, each), seat, Pile.Amount(chips), below, nth++);
@@ -49,7 +44,7 @@ public readonly record struct ChipStack(float X, float Z, int[] Chips, int Color
         void Add(PlayerAtTable player, int hand, int hands, int[] chips, long amount, bool won = false)
         {
             var at = BlackjackLayout.Bet(player.Seat, hand, hands, won);
-            stacks.Add(new ChipStack(at.X, at.Y, AtMost(chips, Math.Min(most, MostOnTable / 20)), player.Seat, amount));
+            stacks.Add(new ChipStack(at.X, at.Y, AtMost(chips, most), player.Seat, amount));
         }
         foreach (var player in game.Players)
         {

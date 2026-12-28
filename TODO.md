@@ -4,6 +4,10 @@
 - [x] `/casino` opens the window, and isn't taken by another add-on
 - [ ] Switching the add-on off and on again in `/xlplugins` gives no error
 
+## Test in game: towers without a limit
+- [ ] Bet 1K chips and press **Repeat** many times, round after round, past 1000 chips on one spot. The tower goes on into the sky (or through the ceiling, unseen)
+- [ ] Look up along it: no clear seam where the single chips become a plain column, and no lag, also for others nearby
+
 ## Test in game: blackjack
 Needs the practice server: double-click `Practice server.cmd`.
 

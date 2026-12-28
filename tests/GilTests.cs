@@ -23,9 +23,10 @@ public class ChipsAndTotalsTests
         Assert.Equal((3, 0), stacks.Where(s => s.X == RouletteBets.All["red"].X).Select(s => (s.Color, s.Below)).Single());
         var crowded = Game(players: Enumerable.Range(0, 8).Select(i => Player($"{i}", i, ("17", [900_000, 0, 0, 0, 0, 90, 0, 0, 0]))).ToArray());
         var drawn = ChipStack.Of(crowded, "", new Dictionary<string, int[]>());
-        Assert.Equal((ChipStack.Highest, 90, 990_000_000L), (drawn.Sum(s => s.Count), drawn[7].Chips[5], drawn[7].Amount));
-        var everywhere = Game(players: [new("a", 0, RouletteBets.All.Keys.ToDictionary(b => b, _ => new[] { 5000, 0, 0, 0, 0, 0, 0, 0, 0 }), 0, null)]);
-        Assert.InRange(ChipStack.Of(everywhere, "", new Dictionary<string, int[]>()).Sum(s => s.Count), 157, ChipStack.MostOnTable);
+        Assert.Equal((8 * 900_090, 7 * 900_090, 990_000_000L), (drawn.Sum(s => s.Count), drawn[7].Below, drawn[7].Amount));
+        // In the window only the largest ones at the bottom
+        var few = ChipStack.Of(crowded, "", new Dictionary<string, int[]>(), 80);
+        Assert.Equal((80, 10, 990_000_000L), (few.Sum(s => s.Count), few[7].Chips[5], few[7].Amount));
     }
 
     [Fact]
