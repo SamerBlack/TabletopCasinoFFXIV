@@ -302,12 +302,28 @@ public sealed class MainWindow : Window
             configuration.ShowSigns = signs;
             configuration.Save();
         }
+        if (!ServerAddress.CanPractice)
+            return;
+        ImGui.Separator();
+        var practice = configuration.PracticeServer;
+        // Not at a table: it is only on the server where it was opened
+        ImGui.BeginDisabled(plugin.Table.Seat != null);
+        if (ImGui.Checkbox("Use the practice server on this PC", ref practice))
+        {
+            configuration.PracticeServer = practice;
+            configuration.Save();
+        }
+        ImGui.EndDisabled();
+        ImGui.TextDisabled("Only you see this, because this copy runs from Dev Tools.");
     }
 
     private static void DrawConnection(CasinoTable table)
     {
         switch (table.State)
         {
+            case LinkState.Offline when !Practice:
+                ImGui.TextColored(Warning, "The server can't be reached. Trying again...");
+                break;
             case LinkState.Offline:
                 ImGui.TextColored(Warning, "The practice server isn't running.");
                 ImGui.TextWrapped("Double-click \"Practice server\" in the folder TabletopCasinoFFXIV and leave its window open. This window connects by itself.");

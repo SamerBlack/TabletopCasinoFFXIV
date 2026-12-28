@@ -2,11 +2,14 @@ namespace TabletopCasino.Core;
 
 public static class ServerAddress
 {
+    public const string Online = "https://tabletop-casino.tabletop-chess-server.workers.dev";
     private const string ThisPc = "http://127.0.0.1:8798"; // "npm run local" in the server folder
 
-    // shortcut: only the practice server on this PC, change this when there is one online
-    public static string Current => ThisPc;
+    // Only the copy under Dev Tools can use the practice server
+    public static bool CanPractice { get; set; }
 
     // Practice guests are only for a server that nobody else uses
-    public static bool IsThisPc => Current == ThisPc;
+    public static bool IsThisPc { get; set; }
+
+    public static string Current => IsThisPc ? ThisPc : Online;
 }

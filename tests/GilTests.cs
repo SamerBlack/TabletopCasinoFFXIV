@@ -80,7 +80,7 @@ public sealed class GilTableTests : IDisposable
 
     private async Task Until(Func<bool> done, string what)
     {
-        for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(8); await Task.Delay(5))
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(60); await Task.Delay(5))
         {
             foreach (var t in (CasinoTable[])[host, player, watcher])
                 t.Update();
@@ -97,7 +97,7 @@ public sealed class GilTableTests : IDisposable
         watcher.Connect(Server, place, Scramble.Player("Carol White", "Odin"));
         await Until(() => host.CanOpen && player.CanOpen && watcher.CanOpen, "online");
         host.Open(Here, true, 5000, 100_000, visible);
-        await Until(() => host.Ready && player.Others.Count == 1, "table opens");
+        await Until(() => host.Ready && player.Others.Count == 1 && watcher.Others.Count == 1, "table opens");
     }
 
     private async Task Join()

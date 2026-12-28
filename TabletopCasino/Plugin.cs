@@ -50,6 +50,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        ServerAddress.CanPractice = PluginInterface.IsDev;
         WindowTable = new WindowTable(World.Prepared);
         Table = new CasinoTable(Configuration.Seat);
         Sounds = new WorldSounds(Configuration, Path.Combine(PluginInterface.AssemblyLocation.DirectoryName!, "Sounds"));
@@ -75,6 +76,10 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnUpdate(IFramework framework)
     {
+        var practice = ServerAddress.CanPractice && Configuration.PracticeServer;
+        if (practice != ServerAddress.IsThisPc)
+            RemoveGuests();
+        ServerAddress.IsThisPc = practice;
         // Only connected while there is something to do
         var show = Configuration.ShowTables || mainWindow.IsOpen || Table.Asking != null;
         if (Surroundings.Allowed && ObjectTable.LocalPlayer is { } me && (show || Table.Seat != null))

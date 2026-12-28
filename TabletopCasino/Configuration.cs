@@ -31,6 +31,8 @@ public class Configuration : IPluginConfiguration
     public float SoundVolume { get; set; } = 0.7f; // 0 to 1
     public bool OtherTableSounds { get; set; } = true;
 
+    public bool PracticeServer { get; set; } // only used by the copy under Dev Tools
+
     public List<Unpaid> Unpaid { get; set; } = [];
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);

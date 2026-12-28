@@ -94,13 +94,14 @@ Being the bank (**Gil**, **Open a roulette table in front of me**):
 - [ ] With three guests: colors, chips on each other, and everything fits in the window
 - [ ] **Settings**: other people's tables and signs can be switched off
 
-Only with a second person, once a server is online:
+Only with a second person (both with the practice server switched off):
 - [ ] Someone nearby sees the table, joins, and both see the same total
 - [ ] Walking away, teleporting and crashing during a round
 - [ ] A declined and an ignored request look the same
 
 ## Test in game: roulette with play chips
 Needs the practice server: double-click `Practice server.cmd`.
+- [ ] Settings has "Use the practice server on this PC", and switching it changes the server
 - [ ] Without the server the window says how to start it, and connects by itself within a few seconds
 - [ ] **Open a roulette table in front of me**: the table appears, and the window shows the field
 - [ ] The field is easy to read, also when the window is made smaller or larger

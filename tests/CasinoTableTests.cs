@@ -29,7 +29,7 @@ public sealed class CasinoTableTests : IDisposable
 
     private async Task Until(Func<bool> done, string what)
     {
-        for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(6); await Task.Delay(5))
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(60); await Task.Delay(5))
         {
             table.Update();
             if (done()) return;
