@@ -4,6 +4,15 @@
 - [x] `/casino` opens the window, and isn't taken by another add-on
 - [ ] Switching the add-on off and on again in `/xlplugins` gives no error
 
+## Test in game: the new window
+- [ ] The window shows the real table from above, a few seconds after the add-on starts. Until then it shows the simple field
+- [ ] Left click lays a chip down, right click takes one away at once, without a question: the kind you have in hand, or else the one on top
+- [ ] Right click doesn't also turn the camera or do anything else in the game
+- [ ] Undo brings back a chip that was taken away
+- [ ] On **SPIN** the picture shows the whole table, moves in on the wheel before the ball drops, and goes back to the numbers with the winner in golden light
+- [ ] Colors are neither washed out nor see-through, and the text fits at your own interface size
+- [ ] The game runs as smoothly with the window open as before
+
 ## Test in game: plaques at the high roller table
 - [ ] Seven to choose from: 25K, 50K, 100K and 1M chips, then plaques for 10M (emerald), 50M (ruby) and 100M (mother-of-pearl with a diamond in each corner)
 - [ ] They fit in a row in the window, and their values are easy to read

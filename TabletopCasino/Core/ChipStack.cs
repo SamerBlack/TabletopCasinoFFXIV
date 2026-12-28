@@ -16,8 +16,8 @@ public readonly record struct ChipStack(float X, float Z, int[] Chips, int Color
     // The smallest ones lie on top. Which of Pile.Values that is.
     public int Top => Math.Max(0, Array.FindIndex(Chips, count => count > 0));
 
-    // What lies on a table. mine: this player's newest bets, which may not have reached the server yet.
-    public static List<ChipStack> Of(RouletteGame game, string me, IReadOnlyDictionary<string, int[]> mine)
+    // What lies on a table. mine: this player's newest bets, which may not have reached the server yet. most: how high a tower is drawn.
+    public static List<ChipStack> Of(RouletteGame game, string me, IReadOnlyDictionary<string, int[]> mine, int most = Highest)
     {
         var stacks = new List<ChipStack>();
         var spots = game.Players.SelectMany(player => (player.Player == me ? mine : player.Bets)
@@ -26,7 +26,7 @@ public readonly record struct ChipStack(float X, float Z, int[] Chips, int Color
                 .Where(bet => RouletteBets.All.ContainsKey(bet.Key))
                 .Select(bet => (Bet: RouletteBets.All[bet.Key], Chips: bet.Value, player.Seat)))
             .GroupBy(bet => bet.Bet).ToList();
-        var highest = Math.Min(Highest, MostOnTable / Math.Max(1, spots.Count));
+        var highest = Math.Min(most, MostOnTable / Math.Max(1, spots.Count));
         foreach (var spot in spots)
         {
             var (below, nth, each) = (0, 0, highest / spot.Count());

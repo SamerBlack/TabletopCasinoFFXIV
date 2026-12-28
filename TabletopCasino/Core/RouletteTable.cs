@@ -177,6 +177,20 @@ public sealed class RouletteTable(Seat? saved = null, TimeSpan? firstRetry = nul
         Change(new Dictionary<string, int[]>(Bets) { [bet] = Pile.Add(Bets.GetValueOrDefault(bet), Pile.Of(chip)) });
     }
 
+    // One chip back from a spot: the kind in hand when there is one, or else the one on top
+    public void Take(string bet, long chip)
+    {
+        if (!CanBet || !Bets.TryGetValue(bet, out var chips))
+            return;
+        var value = Array.IndexOf(Pile.Values, chip);
+        if (value < 0 || chips[value] == 0)
+            value = Array.FindIndex(chips, count => count > 0);
+        var bets = new Dictionary<string, int[]>(Bets) { [bet] = [.. chips.Select((count, i) => i == value ? count - 1 : count)] };
+        if (Pile.Amount(bets[bet]) == 0)
+            bets.Remove(bet);
+        Change(bets);
+    }
+
     public void Undo()
     {
         if (!CanUndo)

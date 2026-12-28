@@ -104,6 +104,18 @@ public sealed class RouletteTableTests : IDisposable
         await Until(() => Has(), "nothing left");
         table.Undo(); // also brings back what was cleared
         await Until(() => Has(("17-20", 2000)), "back");
+        table.Place("17-20", 5000);
+        table.Take("17-20", 5000); // the kind in hand
+        await Until(() => Has(("17-20", 2000)), "taken");
+        table.Take("17-20", 25_000); // no such chip there, so the one on top
+        await Until(() => Has(("17-20", 1000)), "taken from the top");
+        table.Take("17-20", 1000);
+        table.Take("17-20", 1000); // nothing left
+        table.Take("red", 1000);
+        await Until(() => Has(), "all taken");
+        table.Undo();
+        table.Undo();
+        await Until(() => Has(("17-20", 2000)), "back again");
         table.Place("red", 2000); // there is no such chip
         Assert.Equal(2000, table.OnTable);
         for (var i = 0; i < 120; i++) // more than there is

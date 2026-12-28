@@ -24,9 +24,38 @@ public sealed class MainWindow : Window
     public MainWindow(Plugin plugin) : base("Tabletop Casino###TabletopCasinoRoulette")
     {
         this.plugin = plugin;
-        Size = new Vector2(720, 600);
+        Size = new Vector2(820, 640);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(520, 300), MaximumSize = new Vector2(1600, 1200) };
+    }
+
+    private const int MostInWindow = 12; // chips on one spot. From above a tower would cover the table, and its worth is written there.
+
+    // Black, brown and gold, like the high roller table
+    private static readonly (ImGuiCol Part, int Color, float Opacity)[] Paints =
+    [
+        (ImGuiCol.WindowBg, 0x15110e, 0.97f), (ImGuiCol.PopupBg, 0x15110e, 0.98f), (ImGuiCol.TitleBg, 0x0d0b09, 1), (ImGuiCol.TitleBgActive, 0x2c2113, 1), (ImGuiCol.TitleBgCollapsed, 0x0d0b09, 0.8f),
+        (ImGuiCol.Border, 0xd6b069, 0.40f), (ImGuiCol.Separator, 0xd6b069, 0.35f), (ImGuiCol.CheckMark, 0xf0cd80, 1), (ImGuiCol.SliderGrab, 0xd6b069, 1), (ImGuiCol.SliderGrabActive, 0xf0cd80, 1),
+        (ImGuiCol.Button, 0x2e2418, 1), (ImGuiCol.ButtonHovered, 0x4d3b22, 1), (ImGuiCol.ButtonActive, 0x6e532c, 1),
+        (ImGuiCol.FrameBg, 0x241c14, 1), (ImGuiCol.FrameBgHovered, 0x3a2d1c, 1), (ImGuiCol.FrameBgActive, 0x4d3b22, 1),
+        (ImGuiCol.Header, 0x4d3b22, 1), (ImGuiCol.HeaderHovered, 0x5e4829, 1), (ImGuiCol.HeaderActive, 0x6e532c, 1),
+        (ImGuiCol.Tab, 0x1f1811, 1), (ImGuiCol.TabHovered, 0x6e532c, 1), (ImGuiCol.TabActive, 0x4d3b22, 1),
+    ];
+
+    public override void PreDraw()
+    {
+        foreach (var (part, color, opacity) in Paints)
+            ImGui.PushStyleColor(part, TableShapes.Rgb(color) with { W = opacity });
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 8 * ImGuiHelpers.GlobalScale);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1f);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4 * ImGuiHelpers.GlobalScale);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
+    }
+
+    public override void PostDraw()
+    {
+        ImGui.PopStyleVar(4);
+        ImGui.PopStyleColor(Paints.Length);
     }
 
     public static string Money(long amount) => amount.ToString("N0", CultureInfo.InvariantCulture);
@@ -302,21 +331,30 @@ public sealed class MainWindow : Window
 
         // As large as fits, with room for the rows below
         var room = ImGui.GetContentRegionAvail();
-        var cloth = RouletteLayout.Printed;
         var accounts = Accounts(game).ToList();
         var requests = plugin.Requests.ToList();
-        var rows = (table.Betting ? 4.4f : 1.4f) + accounts.Count + requests.Count + (game.Gil ? 1 : 0) + (Practice && table.IsHost ? 1 : 0);
-        var width = MathF.Min(room.X, (room.Y - rows * ImGui.GetFrameHeightWithSpacing()) * (cloth.Right - cloth.Left) / (cloth.Bottom - cloth.Top));
+        var rows = (table.Betting ? 5.0f : 1.4f) + accounts.Count + requests.Count + (game.Gil ? 1 : 0) + (Practice && table.IsHost ? 1 : 0);
+        var width = MathF.Min(room.X, (room.Y - rows * ImGui.GetFrameHeightWithSpacing()) * TopView.Aspect);
         width = MathF.Max(width, 300 * ImGuiHelpers.GlobalScale);
         var configuration = plugin.Configuration;
         var values = ChipStack.Values(game);
         var chip = values.Contains(configuration.Chip) ? configuration.Chip : values[0];
-        var stacks = ChipStack.Of(game, table.Seat!.Player, table.Bets);
-        if (RouletteField.Draw(width, stacks, table.Bets, table.CanBet, chip, table.Me?.Seat ?? 0, game.Phase == Phase.Paying ? game.Last[0] : null, game.HighRoller) is { } bet)
-            table.Place(bet.Name, chip);
+        var stacks = ChipStack.Of(game, table.Seat!.Player, table.Bets, MostInWindow);
+        var size = new Vector2(MathF.Floor(width), MathF.Floor(width / TopView.Aspect));
+        var view = TopView.At(game.Phase, RouletteTable.Now - game.PhaseBegan);
+        var pictures = plugin.WindowTable.Draw(game, stacks, view, (int)size.X, (int)size.Y);
+        // In the middle when there is room at the sides
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, MathF.Floor((room.X - size.X) / 2)));
+        if (RouletteField.Draw(pictures, view, size, stacks, table.Bets, table.CanBet, chip, table.Me?.Seat ?? 0, game.Phase == Phase.Paying ? game.Last[0] : null, game.HighRoller) is var (bet, take))
+        {
+            if (take)
+                table.Take(bet.Name, chip);
+            else
+                table.Place(bet.Name, chip);
+        }
 
         if (table.Betting)
-            DrawBetting(table, game, values, chip);
+            DrawBetting(table, game, pictures, values, chip);
         foreach (var player in requests)
             DrawRequest(table, player);
         if (game.Gil)
@@ -326,8 +364,16 @@ public sealed class MainWindow : Window
 
         if (table.IsHost)
         {
-            if (Button("Spin", table.CanSpin))
+            // The one that matters is golden
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.80f, 0.60f, 0.25f, 1));
+            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.93f, 0.74f, 0.36f, 1));
+            ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.68f, 0.49f, 0.18f, 1));
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.10f, 0.07f, 0.03f, 1));
+            ImGui.BeginDisabled(!table.CanSpin);
+            if (ImGui.Button("SPIN", new Vector2(110 * ImGuiHelpers.GlobalScale, 0)))
                 table.Spin();
+            ImGui.EndDisabled();
+            ImGui.PopStyleColor(4);
             ImGui.SameLine(0, 20 * ImGuiHelpers.GlobalScale);
             if (Button("Move it in front of me", table.CanSpin && WorldTables.Allowed) && FindSpot() is { } spot)
                 table.Move(spot);
@@ -343,16 +389,12 @@ public sealed class MainWindow : Window
             DrawGuests(table, game);
     }
 
-    private void DrawBetting(RouletteTable table, RouletteGame game, IReadOnlyList<long> values, long chip)
+    private void DrawBetting(RouletteTable table, RouletteGame game, WindowTable.Pictures? pictures, IReadOnlyList<long> values, long chip)
     {
         var configuration = plugin.Configuration;
-        foreach (var value in values)
+        if (RouletteField.ChipTray(pictures, values, chip, table.Free) is { } picked)
         {
-            if (value != values[0])
-                ImGui.SameLine();
-            if (!RouletteField.ChipButton(ImGui.GetFrameHeight() * 1.9f, value, chip == value, value <= table.Free))
-                continue;
-            configuration.Chip = value;
+            configuration.Chip = picked;
             configuration.Save();
             plugin.Sounds.Play(CasinoSound.ChipUp);
         }
@@ -539,8 +581,8 @@ public sealed class MainWindow : Window
             ImGui.TextColored(Gold, table switch
             {
                 { Betting: false } => "Wait for the bets, then press Spin.",
-                { IsHost: true } => "Place your bets: click the field, then press Spin.",
-                _ => "Place your bets: click the field. The host spins the wheel.",
+                { IsHost: true } => "Place your bets: click the field, right-click takes a chip away. Then press Spin.",
+                _ => "Place your bets: click the field, right-click takes a chip away. The host spins the wheel.",
             });
             return;
         }
@@ -556,11 +598,17 @@ public sealed class MainWindow : Window
 
     private static void DrawLast(RouletteGame game)
     {
-        ImGui.TextUnformatted("Last:");
+        ImGui.TextDisabled("Last numbers");
+        var (list, height) = (ImGui.GetWindowDrawList(), ImGui.GetTextLineHeight());
         foreach (var number in game.Last)
         {
-            ImGui.SameLine();
-            ImGui.TextColored(ColorOf(number).Color, $"{number}");
+            ImGui.SameLine(0, height * 0.35f);
+            var (from, wide) = (ImGui.GetCursorScreenPos(), new Vector2(height * 1.7f, height));
+            var paint = number == 0 ? 0x0f7a45 : RouletteLayout.IsRed(number) ? 0xa3161b : 0x101013;
+            list.AddRectFilled(from, from + wide, ImGui.ColorConvertFloat4ToU32(TableShapes.Rgb(paint)), height * 0.25f);
+            list.AddRect(from, from + wide, ImGui.ColorConvertFloat4ToU32(Gold with { W = 0.7f }), height * 0.25f);
+            list.AddText(from + (wide - ImGui.CalcTextSize($"{number}")) / 2, ImGui.ColorConvertFloat4ToU32(TableShapes.Rgb(0xf6f0de)), $"{number}");
+            ImGui.Dummy(wide);
         }
     }
 

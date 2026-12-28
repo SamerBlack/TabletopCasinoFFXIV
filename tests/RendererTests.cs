@@ -79,6 +79,47 @@ public sealed unsafe class RendererTests : IDisposable
         Assert.True(ball.Min() > 120);
     }
 
+    // The window finds the bet under the mouse from the view's measures alone
+    [Theory]
+    [InlineData(Phase.Open, 0)]
+    [InlineData(Phase.Rolling, 0.7)]
+    [InlineData(Phase.Rolling, 5)]
+    [InlineData(Phase.Rolling, 12)]
+    [InlineData(Phase.Paying, 4)]
+    public void Window_shows_things_where_it_says(Phase phase, double since)
+    {
+        const int width = 1100, height = 500;
+        ChipStack Stack(string bet, int color, params int[] chips) => new(RouletteBets.All[bet].X, RouletteBets.All[bet].Z, [.. chips, .. new int[9 - chips.Length]], color);
+        var view = TopView.At(phase, since);
+        var scene = view.Scene(width, height);
+        foreach (var bet in RouletteBets.All.Values)
+        {
+            var p = Vector4.Transform(new Vector4(bet.X, RouletteLayout.TopY, bet.Z, 1), scene.ViewProjection);
+            var expected = new Vector2(bet.X - view.Middle.X, view.Middle.Y - bet.Z) / view.Width * new Vector2(2, 2 * TopView.Aspect);
+            Assert.True(Vector2.Distance(expected, new Vector2(p.X, p.Y) / p.W) < 0.002f, bet.Name);
+        }
+        foreach (var highRoller in (bool[])[false, true])
+        {
+            table = [new PlacedTable(Vector3.Zero, 0, WheelSpin.At(phase == Phase.Rolling ? since : 30, 17), HighRoller: highRoller, Chips: [Stack("17", 0, 0, 0, 3, 2, 1), Stack("red", 4, 0, 0, 0, 0, 0, 9), Stack("26", 3, 0, 0, 0, 0, 0, 0, 3), Stack("13", 1, 0, 0, 1), Stack("7-10", 2, 0, 0, 0, 0, 2), Stack("dozen3", 5, 0, 0, 0, 0, 0, 0, 0, 0, 4)])];
+            Save(Draw(scene), $"window-{(highRoller ? "royal-" : "")}{phase}-{since:0}.bmp");
+        }
+    }
+
+    [Fact]
+    public void Small_pictures_of_chips()
+    {
+        table = [TopView.OneOfEach()];
+        Draw(TopView.Chips.Scene(TopView.ChipsWide, TopView.ChipsHigh));
+        var picture = Read(renderer.Keep());
+        Save(picture, "window-chips.bmp");
+        for (var value = 0; value < Pile.Values.Length; value++)
+        {
+            var (from, to) = TopView.ChipAt(value);
+            int At(float x, float y) => Alpha(picture, (int)(float.Lerp(from.X, to.X, x) * picture.Width), (int)(float.Lerp(from.Y, to.Y, y) * picture.Height));
+            Assert.Equal((255, 0, 0), (At(0.5f, 0.5f), At(0.02f, 0.02f), At(0.98f, 0.98f)));
+        }
+    }
+
     [Fact]
     public void High_roller_table_looks_different()
     {
@@ -334,6 +375,7 @@ public sealed unsafe class RendererTests : IDisposable
         ((ID3D11Texture2D*)source)->GetDesc(&desc);
         desc.Usage = D3D11_USAGE.D3D11_USAGE_STAGING;
         desc.BindFlags = 0;
+        desc.MiscFlags = 0;
         desc.CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ;
         ID3D11Texture2D* copy;
         Check(device->CreateTexture2D(&desc, null, &copy));

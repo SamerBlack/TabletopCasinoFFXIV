@@ -20,6 +20,7 @@
     <Content Include="..\TabletopCasino\Sounds\*.wav" LinkBase="Sounds" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\TabletopCasino\World\TableRenderer.cs" LinkBase="World" />
     <Compile Include="..\TabletopCasino\World\TablePicture.cs" LinkBase="World" />
+    <Compile Include="..\TabletopCasino\World\TopView.cs" LinkBase="World" />
     <Reference Include="$(APPDATA)\XIVLauncher\addon\Hooks\dev\TerraFX.Interop.Windows.dll" />
     <Using Include="Xunit" />
   </ItemGroup>

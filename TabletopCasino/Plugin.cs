@@ -30,6 +30,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public Configuration Configuration { get; }
     public WorldTables World { get; } = new();
+    public WindowTable WindowTable { get; }
     public RouletteTable Table { get; }
     public WorldSounds Sounds { get; }
     // Pretend people, only on the practice server
@@ -49,6 +50,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin()
     {
         Configuration = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        WindowTable = new WindowTable(World.Prepared);
         Table = new RouletteTable(Configuration.Seat);
         Sounds = new WorldSounds(Configuration, Path.Combine(PluginInterface.AssemblyLocation.DirectoryName!, "Sounds"));
         Table.SeatChanged += () =>
@@ -195,6 +197,10 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.RemoveHandler(CommandName);
         windows.RemoveAllWindows();
         // Between frames, so the picture isn't taken away while it is being shown
-        Framework.RunOnFrameworkThread(World.Dispose).Wait(TimeSpan.FromSeconds(2));
+        Framework.RunOnFrameworkThread(() =>
+        {
+            WindowTable.Dispose();
+            World.Dispose();
+        }).Wait(TimeSpan.FromSeconds(2));
     }
 }

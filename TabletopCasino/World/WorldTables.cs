@@ -10,6 +10,7 @@ namespace TabletopCasino.World;
 // Shows tables in the game world. After an error it stays off until the plugin is loaded again.
 public sealed unsafe class WorldTables : IDisposable
 {
+    public Task<TableRenderer.Prepared> Prepared => prepared;
     private readonly Task<TableRenderer.Prepared> prepared = Task.Run(() => new TableRenderer.Prepared());
     private TableRenderer? renderer;
     private GameScene? scene;

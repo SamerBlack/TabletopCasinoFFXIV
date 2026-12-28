@@ -12,7 +12,7 @@ namespace TabletopCasino.World;
 
 // Rotation is where the players' side points, in radians, the same way the game turns characters. No ball before the first spin.
 // Legs: how much further than usual each leg reaches down, on uneven ground.
-public readonly record struct PlacedTable(Vector3 Position, float Rotation, BallSpot? Ball = null, Vector4 Legs = default, float Opacity = 1, IReadOnlyList<ChipStack>? Chips = null, bool HighRoller = false);
+public readonly record struct PlacedTable(Vector3 Position, float Rotation, BallSpot? Ball = null, Vector4 Legs = default, float Opacity = 1, IReadOnlyList<ChipStack>? Chips = null, bool HighRoller = false, bool OnlyChips = false);
 
 public unsafe struct SceneInput
 {
@@ -679,6 +679,26 @@ public sealed unsafe class TableRenderer : IDisposable
         return resultView;
     }
 
+    // A copy of what was drawn last, with smaller copies of itself. Stays until Dispose.
+    public ID3D11ShaderResourceView* Keep()
+    {
+        var desc = new D3D11_TEXTURE2D_DESC(DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, (uint)width, (uint)height, 1, 0,
+            (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET),
+            miscFlags: (uint)D3D11_RESOURCE_MISC_FLAG.D3D11_RESOURCE_MISC_GENERATE_MIPS);
+        ID3D11Texture2D* texture;
+        Check(device->CreateTexture2D(&desc, null, &texture));
+        Own(texture);
+        ID3D11ShaderResourceView* view;
+        Check(device->CreateShaderResourceView((ID3D11Resource*)texture, null, &view));
+        Own(view);
+        ID3D11Resource* drawn;
+        resultView->GetResource(&drawn);
+        immediate->CopySubresourceRegion((ID3D11Resource*)texture, 0, 0, 0, 0, drawn, 0, null);
+        drawn->Release();
+        immediate->GenerateMips(view);
+        return view;
+    }
+
     private void Record(in SceneInput scene, IReadOnlyList<PlacedTable> tables)
     {
         var clear = stackalloc float[4];
@@ -763,7 +783,7 @@ public sealed unsafe class TableRenderer : IDisposable
 
         // Ground shadows first, so every table covers them
         context->OMSetDepthStencilState(seeThrough, 0);
-        foreach (var placed in tables)
+        foreach (var placed in tables.Where(t => !t.OnlyChips))
             DrawPart(shadow, Matrix4x4.CreateScale(1.65f, 1, 0.95f) * Slope(placed.Legs) * Place(placed, new Vector3(0, 0.01f, 0)), new Vector4(1, 1, 1, placed.Opacity), 0.1f);
 
         var middle = new Vector3(RouletteLayout.WheelX, RouletteLayout.TopY, 0);
@@ -774,6 +794,12 @@ public sealed unsafe class TableRenderer : IDisposable
             var print = placed.HighRoller ? highRollerPrint : classicPrint;
             context->PSSetShaderResources(2, 1, &print);
             context->OMSetDepthStencilState(solid, 0);
+            if (placed.OnlyChips)
+            {
+                foreach (var stack in placed.Chips ?? [])
+                    DrawPart(chips[stack.Top], Matrix4x4.CreateScale(ChipSize) * Place(placed, new Vector3(stack.X, RouletteLayout.TopY, stack.Z)), tint, 0.02f);
+                continue;
+            }
             DrawPart(model.Table, Place(placed, Vector3.Zero), tint, 0.02f);
             for (var i = 0; i < 4; i++)
                 DrawPart(model.Leg, TableShapes.LongLeg(placed.Legs[i]) * Place(placed, TableShapes.Legs[i]), tint, 0.02f);
